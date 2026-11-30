@@ -63,6 +63,9 @@ npm --prefix apps/desktop run build              # → target\release\bundle\nsi
 
 # 3) portable package (folder + zip, no installer)
 pwsh -File scripts/make-portable.ps1             # → dist\edex-<ver>-windows-x64.zip
+
+# 4) release smoke test: launches the real exe, checks window + log + no console flashes
+pwsh -File scripts/smoke.ps1
 ```
 
 Both artifacts were produced and run on Windows 11:
