@@ -67,6 +67,80 @@ fn install_panic_hook() {
     }));
 }
 
+/// WebView2 needs a writable profile directory. Prefer our own data dir, but
+/// fall back to a folder next to the binary when the profile is locked down
+/// (this machine's restricted processes cannot create `%APPDATA%\edex`), so the
+/// app can still start — and says where the profile went.
+fn webview_data_dir() -> PathBuf {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    let candidates = [
+        paths::data_dir().join("webview2"),
+        exe_dir.join("webview2"),
+        std::env::temp_dir().join("edex-webview2"),
+    ];
+
+    for candidate in &candidates {
+        if ensure_writable(candidate) {
+            return candidate.clone();
+        }
+        log_line(&format!("webview dir not writable: {}", candidate.display()));
+    }
+
+    candidates[0].clone()
+}
+
+fn ensure_writable(dir: &std::path::Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".edex-write-probe");
+    match std::fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Last-resort reporting for a GUI build: a message box beats a silent flash.
+#[cfg(windows)]
+fn show_error_dialog(title: &str, message: &str) {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut c_void,
+            text: *const u16,
+            caption: *const u16,
+            flags: u32,
+        ) -> i32;
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(value)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    let text = wide(message);
+    let caption = wide(title);
+    // MB_ICONERROR | MB_OK
+    unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), 0x10) };
+}
+
+#[cfg(not(windows))]
+fn show_error_dialog(_title: &str, message: &str) {
+    eprintln!("{message}");
+}
+
 /// Which desktop/session are we on? A windowed app launched from a service or
 /// agent context gets a non-interactive window station, and WebView2 then fails
 /// with `E_ACCESSDENIED` before the first pixel. Logging this separates "the app
@@ -252,15 +326,10 @@ fn main() {
             let window = match app.get_webview_window("main") {
                 Some(window) => window,
                 None => {
-                    // Portable mode: keep the WebView2 profile next to our own
-                    // data instead of relying on the per-user default folder,
-                    // which is not always writable (locked-down profiles, roaming
-                    // policies) and fails with a bare `E_ACCESSDENIED`.
-                    let webview_dir = paths::data_dir().join("webview2");
-                    let _ = std::fs::create_dir_all(&webview_dir);
+                    let webview_dir = webview_data_dir();
                     log_line(&format!("setup: webview dir = {}", webview_dir.display()));
 
-                    tauri::WebviewWindowBuilder::new(
+                    let built = tauri::WebviewWindowBuilder::new(
                         app,
                         "main",
                         tauri::WebviewUrl::default(),
@@ -269,8 +338,27 @@ fn main() {
                     .inner_size(1280.0, 720.0)
                     .decorations(false)
                     .data_directory(webview_dir)
-                    .build()
-                    .map_err(|err| format!("window build failed: {err:?}"))?
+                    .build();
+
+                    match built {
+                        Ok(window) => window,
+                        Err(err) => {
+                            // A GUI process that dies before its window exists
+                            // must not disappear silently: the user gets a
+                            // dialog, the log gets the detail, and the process
+                            // exits instead of panicking inside Tauri.
+                            let message = format!(
+                                "eDEX could not start its window.\n\n{err:?}\n\nLog: {}\n\nThis is usually the WebView2 runtime: reinstall it from\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                                log_paths()
+                                    .first()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_default()
+                            );
+                            log_line(&format!("setup: window build failed: {err:?}"));
+                            show_error_dialog("eDEX — startup failed", &message);
+                            std::process::exit(1);
+                        }
+                    }
                 }
             };
             log_line("setup: window ready");

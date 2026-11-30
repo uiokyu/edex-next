@@ -47,27 +47,35 @@ removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
-Two ways to run the same core and the same UI:
-
 ```bash
-# 1) localhost mode — one binary, no WebView2 needed
-cargo run -p edex-serve --release -- --port 7333     # opens the browser
-#   …or just double-click target\release\edex-serve.exe (10.7 MB, UI embedded)
-
-# 2) desktop window (Tauri + WebView2)
-cd ui && npm run dev                                 # terminal 1 (debug builds)
-cargo run -p edex-desktop                            # terminal 2
+# the deliverable: one self-contained desktop app (13.9 MB)
+npm --prefix ui run build
+cargo build --release -p edex-desktop
+# → target\release\edex-desktop.exe, double-click it
 ```
 
-`edex-serve` flags: `--port 7333`, `--no-open`, `--dist <dir>` (serve a dev build
-from disk instead of the embedded copy). On first run it writes
-`%APPDATA%\edex\settings.json` so there is something to edit.
+It runs borderless and fullscreen, embeds the whole UI, and needs only the
+WebView2 runtime that ships with Windows 10/11. `Alt+F4` closes it.
 
-The desktop build in `target/release/edex-desktop.exe` embeds the UI and needs
-no dev server. Prerequisites: Rust 1.85+, Node 20+, and for the desktop shell a
-WebView2 runtime.
+Fallbacks, in order:
 
-![live data through edex-serve](docs/ui-live.png)
+```bash
+# localhost mode: same core, same UI, any browser (no WebView2 at all)
+cargo run -p edex-serve --release          # → http://127.0.0.1:7333
+
+# dev loop: Vite hot reload + a debug shell
+cd ui && npm run dev                        # terminal 1
+cargo run -p edex-desktop                   # terminal 2
+```
+
+`edex-serve` flags: `--port 7333`, `--no-open`, `--dist <dir>`.
+
+> Windows notes: the release shell requires the `custom-protocol` cargo feature
+> (already set) — without it Tauri keeps loading `http://localhost:5173` in what
+> looks like a production build. The WebView2 profile is created next to the
+> binary when `%APPDATA%` is not writable, so the app also works from a USB stick.
+
+![desktop window](docs/ui-desktop.png)
 
 The window is borderless and starts fullscreen (`forceFullscreen` in
 `%APPDATA%\edex\settings.json`); `Alt+F4` closes it.
