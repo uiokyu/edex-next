@@ -143,6 +143,14 @@ undo:
 Verified here: `cargo build -p edex-desktop` → `target/debug/edex-desktop.exe`
 (17 MB), `cargo test --workspace` → 40 passed.
 
+What could not be verified in this environment: the GUI itself. Launching the
+binary from inside the agent sandbox dies in Tauri's setup with
+`Failed to setup app: ... (os error 5)` before our setup closure runs — the same
+access-denied class that stops child processes from writing `%TEMP%` here, so
+WebView2 cannot create its user-data environment. Run the binary from a normal
+terminal (or Explorer) to see the window; the UI itself is verified in headless
+Edge, which is the same Chromium engine WebView2 embeds.
+
 
 ## 7. Porting status
 

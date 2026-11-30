@@ -68,6 +68,11 @@ Prerequisites: Rust 1.85+, Node 20+, WebView2 runtime (preinstalled on Windows
 The window is borderless and starts fullscreen (`forceFullscreen` in
 `%APPDATA%\edex\settings.json`); `Alt+F4` closes it.
 
+> Launch note: start the binary from a normal terminal or Explorer. A process
+> started inside a locked-down agent/CI sandbox may fail before any app code runs,
+> with `Failed to setup app: ... (os error 5)` — WebView2 cannot create its
+> environment there. That is the sandbox denying writes, not an application bug.
+
 ## Keys
 
 | Shortcut | Action |

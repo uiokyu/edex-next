@@ -95,7 +95,8 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let settings = Settings::load_or_default(&paths::settings_path());
-            let core = Core::start(settings.clone()).map_err(|err| err.to_string())?;
+            let core = Core::start(settings.clone())
+                .map_err(|err| format!("core start failed: {err}"))?;
             core.notice(
                 NoticeLevel::Info,
                 format!("eDEX core v{} online", env!("CARGO_PKG_VERSION")),
@@ -127,7 +128,8 @@ fn main() {
                             break;
                         }
                     }
-                })?;
+                })
+                .map_err(|err| format!("event bridge thread failed: {err}"))?;
 
             tracing::info!("shell ready");
             Ok(())
