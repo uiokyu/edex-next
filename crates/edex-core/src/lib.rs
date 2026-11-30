@@ -16,6 +16,7 @@ pub mod fs;
 pub mod net;
 pub mod netprobe;
 pub mod paths;
+pub mod process;
 pub mod pty;
 pub mod sampler;
 pub mod shellenv;

@@ -6,7 +6,6 @@
 //! unit-tested; if a future Windows changes the output format the tests fail
 //! loudly instead of the panel silently going blank.
 
-use std::process::Command;
 
 use edex_proto::{ConnEntry, NetworkInfo};
 
@@ -24,7 +23,7 @@ pub fn network_info() -> NetworkInfo {
 
 #[cfg(windows)]
 fn default_gateway() -> String {
-    let output = Command::new("route").args(["print", "-4"]).output();
+    let output = crate::process::hidden_command("route").args(["print", "-4"]).output();
     match output {
         Ok(output) if output.status.success() => {
             parse_route_print(&String::from_utf8_lossy(&output.stdout)).unwrap_or_default()
@@ -41,7 +40,7 @@ fn default_gateway() -> String {
             return gateway;
         }
     }
-    match Command::new("netstat").args(["-rn"]).output() {
+    match crate::process::hidden_command("netstat").args(["-rn"]).output() {
         Ok(output) => parse_netstat_default(&String::from_utf8_lossy(&output.stdout)),
         Err(_) => String::new(),
     }
@@ -50,7 +49,7 @@ fn default_gateway() -> String {
 #[cfg(windows)]
 fn dns_servers() -> Vec<String> {
     // The registry is not localized, unlike `ipconfig /all` headers.
-    let output = Command::new("reg")
+    let output = crate::process::hidden_command("reg")
         .args([
             "query",
             r"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces",
@@ -176,9 +175,9 @@ pub fn connections(limit: usize) -> Vec<ConnEntry> {
 
 fn platform_netstat() -> Option<String> {
     #[cfg(windows)]
-    let output = Command::new("netstat").args(["-ano"]).output().ok()?;
+    let output = crate::process::hidden_command("netstat").args(["-ano"]).output().ok()?;
     #[cfg(not(windows))]
-    let output = Command::new("netstat").arg("-an").output().ok()?;
+    let output = crate::process::hidden_command("netstat").arg("-an").output().ok()?;
 
     if !output.status.success() {
         return None;

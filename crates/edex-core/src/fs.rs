@@ -161,23 +161,22 @@ pub fn read_text(path: &Path, max_bytes: usize) -> Result<String> {
 
 /// Hands a file to the OS default handler.
 pub fn open_external(path: &Path) -> Result<()> {
-    use std::process::Command;
 
     #[cfg(windows)]
     let mut command = {
-        let mut c = Command::new("cmd");
+        let mut c = crate::process::hidden_command("cmd");
         c.args(["/C", "start", "", &path.display().to_string()]);
         c
     };
     #[cfg(target_os = "macos")]
     let mut command = {
-        let mut c = Command::new("open");
+        let mut c = crate::process::hidden_command("open");
         c.arg(path);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
-        let mut c = Command::new("xdg-open");
+        let mut c = crate::process::hidden_command("xdg-open");
         c.arg(path);
         c
     };

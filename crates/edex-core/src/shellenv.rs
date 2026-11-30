@@ -24,7 +24,7 @@ pub fn login_shell_env(shell: &str) -> Vec<(String, String)> {
 #[cfg(windows)]
 fn capture(_shell: &str) -> Vec<(String, String)> {
     // `cmd /c set` dumps the merged machine+user environment as KEY=VALUE lines.
-    let out = std::process::Command::new("cmd.exe")
+    let out = crate::process::hidden_command("cmd.exe")
         .args(["/C", "set"])
         .output();
     match out {
@@ -35,7 +35,7 @@ fn capture(_shell: &str) -> Vec<(String, String)> {
 
 #[cfg(not(windows))]
 fn capture(shell: &str) -> Vec<(String, String)> {
-    let out = std::process::Command::new(shell)
+    let out = crate::process::hidden_command(shell)
         .args(["-ilc", "env"])
         .output();
     match out {

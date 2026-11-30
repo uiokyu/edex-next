@@ -214,7 +214,7 @@ fn open_url(url: &str) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
+        edex_core::process::hidden_command("open")
             .arg(url)
             .status()
             .map(|_| ())
@@ -223,7 +223,7 @@ fn open_url(url: &str) -> Result<(), String> {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open")
+        edex_core::process::hidden_command("xdg-open")
             .arg(url)
             .status()
             .map(|_| ())
@@ -270,7 +270,7 @@ fn launch_registered_browser(url: &str) -> Result<(), String> {
         .collect();
 
     tracing::info!(program = %program, "launching browser");
-    let mut child = std::process::Command::new(&program)
+    let mut child = edex_core::process::hidden_command(&program)
         .args(&args)
         .spawn()
         .map_err(|err| format!("could not start {program}: {err}"))?;
