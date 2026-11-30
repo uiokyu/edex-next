@@ -114,21 +114,34 @@ terminal volumes — and keeps the core a pure byte pump.
 
 ## 6. Toolchain notes (read before blaming the code)
 
-The Rust installed on this machine reports 1.100.0 and miscompiles a few modern
-crates. Two consequences are baked into the tree:
+The Rust installed on this machine reports 1.100.0 and miscompiles at least one
+modern crate. What the tree does about it, and what future maintainers should
+undo:
 
-* `sysinfo` is pinned to `0.38` in `crates/edex-core/Cargo.toml`. Version 0.40
-  pulls `windows` 0.62, which fails to build (`only metadata stub found for
-  rlib dependency core`). 0.38.4 has a slightly different API
-  (`System::new_all()` is infallible, `uptime()`/`load_average()` are not
-  `Result`) and is what the code targets.
-* `infer` 0.22.0 ICEs (`could not resolve trait item being implemented`) on its
-  `impl Display for Type`. It is vendored at `vendor/infer` with that one impl
-  rewritten to `write!`, wired through `[patch.crates-io]`.
+* **`infer` 0.22.0 ICEs** — `error: internal compiler error: could not resolve
+  trait item being implemented` on `impl Display for Type`. Reproduced in a
+  standalone probe crate, so it is the compiler, not our build. It is vendored at
+  `vendor/infer` with that one impl rewritten to `write!`, wired through
+  `[patch.crates-io]`. Delete the patch and the directory once a stock stable
+  toolchain builds the tree.
+* **`sysinfo` is pinned to 0.38** in `crates/edex-core/Cargo.toml`. 0.40 was
+  rejected while its Windows dependency line failed to build here; 0.38.4 is what
+  the code targets, and its API differs slightly (`System::new_all()` is
+  infallible, `uptime()`/`load_average()` are not `Result`).
+* **Do not pin single tauri crates.** An attempt to hold `tauri` at 2.9 while
+  `tauri-runtime-wry` resolved to 2.12 produced eleven trait-mismatch errors
+  (`E0053`/`E0046`) that look like code bugs but are version skew. Tauri's
+  internal crates must resolve as one wave: keep `tauri = "2"` and let the
+  lockfile pin the family.
+* **`cargo check` after a partial build can lie.** Mixing check-only artifacts
+  with a build produced `crate cfb required to be available in rlib format` and
+  `found invalid metadata files for crate serde`. `cargo build` (or a
+  `cargo clean` between modes) is the reliable command; the shell links in
+  ~1.5 min incrementally.
 
-Both workarounds should be removed once the project builds on a stock stable
-toolchain. They are documented rather than hidden because a silent `[patch]` is
-how a build rots.
+Verified here: `cargo build -p edex-desktop` → `target/debug/edex-desktop.exe`
+(16.3 MB), `cargo test --workspace` → 29 passed.
+
 
 ## 7. Porting plan
 

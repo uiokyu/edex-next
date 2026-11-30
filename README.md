@@ -24,34 +24,53 @@ edex-next/
 | Piece | State |
 |---|---|
 | `edex-proto` (snapshot / event / command types) | working, unit-tested |
-| `edex-core` sampler (CPU, mem, disks, net, processes, uptime) | working, tested (25 tests) |
+| `edex-core` sampler (CPU, mem, disks, net, processes, uptime) | working, tested |
 | `edex-core` PTY manager (ConPTY, resize, write, reaping) | working, tested |
 | Settings load/save with old-file compatibility | working, tested |
 | Login-shell environment capture (`shell-env` replacement) | working, tested |
-| Tauri shell (window, commands, event bridge) | written; headless compile blocked by a toolchain ICE here — see below |
-| UI shell (themes, live dashboard, xterm terminal, browser demo) | builds (`tsc` + `vite`), see screenshot section in the doc |
+| Tauri shell (window, commands, event bridge) | **builds** — `cargo build -p edex-desktop` (16.3 MB dev binary) |
+| UI shell (themes, live dashboard, xterm terminal, browser demo) | builds (`tsc` + `vite`); headless screenshots in `docs/` |
 
-Known environment issue: the Rust toolchain installed here (1.100.0) ICEs on
-two third-party crates (`infer` 0.22 and `windows` 0.62). The repo works around
-the first by vendoring `infer` with a one-line change, and pins `sysinfo` to
-0.38 so it never pulls `windows` 0.62. Details and removal instructions live in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+29 tests across the workspace, all green (`cargo test --workspace`).
+
+One workaround is baked into the tree: the Rust toolchain installed here (1.100.0)
+ICEs on `infer` 0.22, so that crate is vendored with a one-line change. Details and
+removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 
 ## Quick start
 
 ```bash
 # core: no webview, no node, no Electron
-cargo test -p edex-core
+cargo test --workspace
 
 # UI in a plain browser, with demo data (no Rust build needed)
 cd ui && npm install && npm run dev     # http://localhost:5173
 
-# full desktop app (needs the webview build to succeed)
-cargo run -p edex-desktop               # starts vite via tauri.conf.json
+# full desktop app, dev mode (debug builds load the Vite dev server)
+cd ui && npm run dev                    # terminal 1
+cargo run -p edex-desktop               # terminal 2
+
+# full desktop app, self-contained binary (uses ui/dist, no dev server)
+npm --prefix ui run build
+cargo build --release -p edex-desktop
 ```
 
 Prerequisites: Rust 1.85+, Node 20+, WebView2 runtime (preinstalled on Windows
 10 1803+ / Windows 11).
+
+The window is borderless and starts fullscreen (`forceFullscreen` in
+`%APPDATA%\edex\settings.json`); `Alt+F4` closes it. The `?theme=<id>` query
+parameter previews any of the 21 themes in browser mode.
+
+## Screenshots
+
+Headless renders of the current slice (demo data, real themes and fonts):
+
+![tron theme](docs/ui-preview.png)
+
+![interstellar theme](docs/ui-preview-interstellar.png)
+
 
 ## Design in one paragraph
 
