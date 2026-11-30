@@ -182,6 +182,53 @@ Edge, which is the same Chromium engine WebView2 embeds.
 | Window transparency, tab system, 5 shell tabs, update checker | dropped | no feature-complete substitute yet; add when someone asks for them |
 | Global hotkeys | none | the original only listened while focused; the same is true here |
 
+## 9. Open issue: WebView2 refuses to start on this machine
+
+Symptom: the window flashes and the process exits (`exit code 101`), nothing is
+drawn. The log shows the failure before any eDEX code runs:
+
+```
+setup: enter
+setup: settings loaded ...
+setup: core started
+setup: state managed
+PANIC ... Failed to setup app: error encountered during setup hook:
+      window build failed: Io(Os { code: 5, kind: PermissionDenied, ... })
+```
+
+What was ruled out, in order:
+
+| Suspect | Test | Result |
+|---|---|---|
+| Missing Vite dev server (debug build) | release build with embedded `ui/dist` | same failure |
+| Sandbox / job object | `IsProcessInJob` = 0, `WinSta0`, session 1 = console session | same failure |
+| Restricted token | `whoami /groups`: medium integrity, no AppContainer, no capabilities | same failure |
+| Application control | no ASR rules, no AppLocker policy, WDAC/Smart App Control = 0, no SRP | same failure |
+| Our app or config | **stock `tauri` hello-world probe** (new crate, default config, only `tauri = "2"`) | **same failure** |
+| WebView2 runtime missing | 159.0.4402.13 installed, `msedgewebview2.exe` currently running for other apps | not missing |
+
+Also tried: explicit `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`, explicit
+`data_directory` for the WebView2 profile, `Shell.Application` launch (normal
+token, interactive window station), scheduled task launch. All identical.
+
+Conclusion: WebView2 environment creation returns `E_ACCESSDENIED` for *any*
+Tauri host on this machine, so this is an environment/runtime problem, not a
+defect in this codebase. Options, in order of cost:
+
+1. **Repair the WebView2 runtime** — run the Evergreen bootstrapper
+   (`https://go.microsoft.com/fwlink/p/?LinkId=2124703`) or repair Edge; then
+   re-run `target\release\edex-desktop.exe`.
+2. **Run the UI in a browser** — `npm --prefix ui run dev` gives the complete
+   interface with demo data today; a small `edex-serve` mode (core + HTTP + WS)
+   would make that a real product fallback and is the recommended next step if
+   WebView2 stays broken.
+3. **Electron shell** — guaranteed to run here (the old app did), at the cost of
+   the footprint win that motivated Tauri.
+
+The shell already writes `%APPDATA%\edex\desktop.log` (falling back next to the
+exe) with the panic, a backtrace, the session/window-station/job state and the
+environment paths, so a different machine can be diagnosed from the log alone.
+
 
 ## 8. Risks
 

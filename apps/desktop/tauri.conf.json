@@ -11,19 +11,7 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "eDEX",
-        "width": 1280,
-        "height": 720,
-        "minWidth": 800,
-        "minHeight": 450,
-        "decorations": false,
-        "fullscreen": false,
-        "backgroundColor": "#05080d"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null,
       "assetProtocol": {

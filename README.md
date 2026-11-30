@@ -73,6 +73,22 @@ The window is borderless and starts fullscreen (`forceFullscreen` in
 > with `Failed to setup app: ... (os error 5)` — WebView2 cannot create its
 > environment there. That is the sandbox denying writes, not an application bug.
 
+### Troubleshooting: the window never appears
+
+The shell writes a log with a full panic backtrace before it dies:
+
+```
+%APPDATA%\edex\desktop.log        (or edex-desktop.log next to the exe)
+```
+
+Current status on this machine: a **stock `tauri` hello-world fails the same
+way** (`E_ACCESSDENIED` while creating the WebView2 environment), from a normal
+interactive session, with no job object, AppContainer token, AppLocker, WDAC or
+Defender ASR rules involved. The WebView2 runtime (159.0.4402.13) is installed
+and used by other apps. That puts the failure outside this application's code —
+see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9 for the full evidence and the
+options (repair the WebView2 runtime, or run the UI in a browser instead).
+
 ## Keys
 
 | Shortcut | Action |

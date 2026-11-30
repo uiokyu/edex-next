@@ -6,6 +6,8 @@
 //! events to the webview. Keeping the shell thin is what allows a daemon or a
 //! future native renderer to replace it without touching domain code.
 
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use edex_core::{paths, Core, Settings};
@@ -14,6 +16,117 @@ use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
     core: Mutex<Core>,
+}
+
+/// Crash/startup log.
+///
+/// Primary location is `%APPDATA%\edex\desktop.log`; if that cannot be written
+/// (restricted token, locked-down profile) the file goes next to the binary,
+/// which is always writable for a dev build. A GUI app that dies before its
+/// window exists has nowhere else to explain itself.
+fn log_paths() -> Vec<PathBuf> {
+    let mut paths = vec![paths::data_dir().join("desktop.log")];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            paths.push(dir.join("edex-desktop.log"));
+        }
+    }
+    paths
+}
+
+fn log_line(message: &str) {
+    for path in log_paths() {
+        if let Some(parent) = path.parent() {
+            if std::fs::create_dir_all(parent).is_err() {
+                continue;
+            }
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "{message}");
+            return;
+        }
+    }
+}
+
+fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|loc| format!("{}:{}", loc.file(), loc.line()))
+            .unwrap_or_else(|| "unknown".to_string());
+        // A backtrace in the log is the difference between "it flashes" and a
+        // bug report; consoles do not exist in release builds.
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        log_line(&format!("PANIC at {location}: {info}\n{backtrace}"));
+        default(info);
+    }));
+}
+
+/// Which desktop/session are we on? A windowed app launched from a service or
+/// agent context gets a non-interactive window station, and WebView2 then fails
+/// with `E_ACCESSDENIED` before the first pixel. Logging this separates "the app
+/// is broken" from "this process was started in the wrong context".
+#[cfg(windows)]
+fn desktop_context() -> String {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ProcessIdToSessionId(pid: u32, session_id: *mut u32) -> i32;
+        fn WTSGetActiveConsoleSessionId() -> u32;
+        fn IsProcessInJob(process: *mut c_void, job: *mut c_void, result: *mut i32) -> i32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetProcessWindowStation() -> *mut c_void;
+        fn GetUserObjectInformationW(
+            handle: *mut c_void,
+            index: i32,
+            info: *mut c_void,
+            len: u32,
+            needed: *mut u32,
+        ) -> i32;
+    }
+
+    let mut session = u32::MAX;
+    unsafe { ProcessIdToSessionId(std::process::id(), &mut session) };
+    let console = unsafe { WTSGetActiveConsoleSessionId() };
+
+    let mut in_job = 0i32;
+    unsafe {
+        IsProcessInJob(std::ptr::null_mut(), std::ptr::null_mut(), &mut in_job);
+    }
+
+    let mut station = String::from("?");
+    let mut buffer = [0u16; 128];
+    let mut needed = 0u32;
+    unsafe {
+        let handle = GetProcessWindowStation();
+        if !handle.is_null()
+            && GetUserObjectInformationW(
+                handle,
+                2, // UOI_NAME
+                buffer.as_mut_ptr() as *mut c_void,
+                (buffer.len() * 2) as u32,
+                &mut needed,
+            ) != 0
+        {
+            let len = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
+            station = String::from_utf16_lossy(&buffer[..len]);
+        }
+    }
+
+    format!("session={session} console={console} winsta={station} job={in_job}")
+}
+
+#[cfg(not(windows))]
+fn desktop_context() -> String {
+    "unix".to_string()
 }
 
 /// Newest machine snapshot, so the dashboard can paint before the first event.
@@ -85,18 +198,43 @@ fn home_dir(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 fn main() {
+    install_panic_hook();
+    log_line(&format!(
+        "\n=== eDEX boot pid={} user={:?}\\{:?} env_session={:?} {} exe={:?} cwd={:?}",
+        std::process::id(),
+        std::env::var("USERDOMAIN").ok(),
+        std::env::var("USERNAME").ok(),
+        std::env::var("SESSIONNAME").ok(),
+        desktop_context(),
+        std::env::current_exe().ok(),
+        std::env::current_dir().ok()
+    ));
+    log_line(&format!(
+        "env: APPDATA={:?} LOCALAPPDATA={:?} TEMP={:?}",
+        std::env::var("APPDATA").ok(),
+        std::env::var("LOCALAPPDATA").ok(),
+        std::env::var("TEMP").ok()
+    ));
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("EDEX_LOG")
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+    log_line("main: tracing initialised");
 
     let app = tauri::Builder::default()
         .setup(|app| {
+            log_line("setup: enter");
             let settings = Settings::load_or_default(&paths::settings_path());
+            log_line(&format!(
+                "setup: settings loaded (theme={}, fullscreen={}, cwd={})",
+                settings.theme, settings.force_fullscreen, settings.cwd
+            ));
             let core = Core::start(settings.clone())
                 .map_err(|err| format!("core start failed: {err}"))?;
+            log_line("setup: core started");
             core.notice(
                 NoticeLevel::Info,
                 format!("eDEX core v{} online", env!("CARGO_PKG_VERSION")),
@@ -106,10 +244,39 @@ fn main() {
             app.manage(AppState {
                 core: Mutex::new(core),
             });
+            log_line("setup: state managed");
 
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_fullscreen(settings.force_fullscreen);
-            }
+            // Window creation lives here (and not only in tauri.conf.json) so a
+            // failing WebView2 reports a context string instead of a bare
+            // `os error 5` from deep inside the framework.
+            let window = match app.get_webview_window("main") {
+                Some(window) => window,
+                None => {
+                    // Portable mode: keep the WebView2 profile next to our own
+                    // data instead of relying on the per-user default folder,
+                    // which is not always writable (locked-down profiles, roaming
+                    // policies) and fails with a bare `E_ACCESSDENIED`.
+                    let webview_dir = paths::data_dir().join("webview2");
+                    let _ = std::fs::create_dir_all(&webview_dir);
+                    log_line(&format!("setup: webview dir = {}", webview_dir.display()));
+
+                    tauri::WebviewWindowBuilder::new(
+                        app,
+                        "main",
+                        tauri::WebviewUrl::default(),
+                    )
+                    .title("eDEX")
+                    .inner_size(1280.0, 720.0)
+                    .decorations(false)
+                    .data_directory(webview_dir)
+                    .build()
+                    .map_err(|err| format!("window build failed: {err:?}"))?
+                }
+            };
+            log_line("setup: window ready");
+
+            let result = window.set_fullscreen(settings.force_fullscreen);
+            log_line(&format!("setup: fullscreen ok={}", result.is_ok()));
 
             // One thread, one consumer: core event -> webview `edex://event`.
             let handle = app.handle().clone();
@@ -130,8 +297,10 @@ fn main() {
                     }
                 })
                 .map_err(|err| format!("event bridge thread failed: {err}"))?;
+            log_line("setup: event bridge running");
 
             tracing::info!("shell ready");
+            log_line("setup: done");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
