@@ -20,7 +20,7 @@ import {
   openThemes,
   overlayOpen,
 } from './overlays';
-import { renderConnections, renderSnapshot, setLatency, setLocation } from './panels';
+import { renderConnections, renderSnapshot, setLatency, setLocation, setNetworkInfo } from './panels';
 import type { CoreEvent, FsEntry, Settings } from './protocol';
 import { TerminalTabs } from './terminals';
 import { applyTheme, loadTheme, type TerminalTheme } from './theme';
@@ -324,6 +324,11 @@ async function initGlobe(): Promise<void> {
   }
 }
 
+async function pollNetInfo(): Promise<void> {
+  const info = await api.netInfo();
+  if (info) setNetworkInfo(info);
+}
+
 async function pollConnections(): Promise<void> {
   const rows = await api.connections();
   renderConnections(rows);
@@ -440,8 +445,10 @@ async function main(): Promise<void> {
   // shortcuts or anything else that is already ready to run.
   void pollConnections();
   void pollLatency();
+  void pollNetInfo();
   window.setInterval(() => void pollConnections(), 4_000);
   window.setInterval(() => void pollLatency(), 5_000);
+  window.setInterval(() => void pollNetInfo(), 60_000);
   window.addEventListener('resize', () => globe?.resize());
   bindShortcuts();
   void initGlobe();

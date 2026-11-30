@@ -139,6 +139,11 @@ export interface NetLocation {
   lon: number;
 }
 
+export interface NetworkInfo {
+  gateway: string;
+  dns: string[];
+}
+
 export interface CoreInfo {
   version: string;
   proto: number;

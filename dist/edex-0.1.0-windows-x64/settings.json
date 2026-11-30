@@ -1,0 +1,13 @@
+﻿{
+  "theme": "tron",
+  "shell": "powershell.exe",
+  "keyboard": "en-US",
+  "cwd": "",
+  "termFontSize": 15,
+  "audio": true,
+  "forceFullscreen": true,
+  "kiosk": false,
+  "sampleIntervalMs": 1000,
+  "topProcesses": 12,
+  "bootIntro": true
+}

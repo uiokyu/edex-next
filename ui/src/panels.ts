@@ -3,12 +3,13 @@
 // that is cheaper than diffing and immune to stale-state bugs.
 
 import { div, el, fmtBytes, fmtRate, fmtUptime, kv, meter, pct } from './format';
-import type { ConnEntry, LatencyReport, NetLocation, Snapshot } from './protocol';
+import type { ConnEntry, LatencyReport, NetLocation, NetworkInfo, Snapshot } from './protocol';
 
 /// Connectivity + location state. Kept here so the 1 Hz snapshot repaint can
 /// fold them into the network panel without another timer writing to the DOM.
 let latency: LatencyReport[] = [];
 let location: NetLocation | null = null;
+let netInfo: NetworkInfo | null = null;
 
 export function setLatency(reports: LatencyReport[]): void {
   latency = reports;
@@ -16,6 +17,10 @@ export function setLatency(reports: LatencyReport[]): void {
 
 export function setLocation(value: NetLocation | null): void {
   location = value;
+}
+
+export function setNetworkInfo(value: NetworkInfo | null): void {
+  netInfo = value;
 }
 
 export function renderSnapshot(snap: Snapshot): void {
@@ -137,6 +142,9 @@ function renderNetwork(snap: Snapshot): void {
     kv(box, 'PING', best === null ? 'timeout' : `${best} ms`, best !== null);
     kv(box, 'LOSS', `${loss}%`, loss === 0);
   }
+
+  if (netInfo?.gateway) kv(box, 'GATEWAY', netInfo.gateway);
+  if (netInfo && netInfo.dns.length > 0) kv(box, 'DNS', netInfo.dns.slice(0, 2).join(' '));
 
   if (location) {
     const where = [location.city, location.country].filter(Boolean).join(', ');

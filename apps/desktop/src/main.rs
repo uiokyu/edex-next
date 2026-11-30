@@ -247,6 +247,15 @@ fn net_location(state: State<'_, AppState>) -> Option<edex_proto::NetLocation> {
 }
 
 #[tauri::command]
+fn net_info(state: State<'_, AppState>) -> edex_proto::NetworkInfo {
+    state
+        .core
+        .lock()
+        .map(|core| core.network_info())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
 fn save_settings(state: State<'_, AppState>) -> Result<(), String> {
     let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
     core.save_settings().map_err(|err| err.to_string())
@@ -420,6 +429,7 @@ fn main() {
             set_settings,
             net_probe,
             net_location,
+            net_info,
             core_info,
 
             fs_list,

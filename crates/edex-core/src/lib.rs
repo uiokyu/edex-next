@@ -33,8 +33,8 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use crossbeam_channel::Receiver;
 use edex_proto::{
-    ConnEntry, CoreCommand, CoreEvent, DirListing, LatencyReport, NetLocation, NoticeLevel,
-    Snapshot,
+    ConnEntry, CoreCommand, CoreEvent, DirListing, LatencyReport, NetLocation, NetworkInfo,
+    NoticeLevel, Snapshot,
 };
 
 /// Owns every background component and is what the shell holds in its app state.
@@ -45,6 +45,7 @@ pub struct Core {
     pty: PtyManager,
     sampler: Mutex<Option<Sampler>>,
     locator: netprobe::Locator,
+    netinfo: Mutex<Option<(std::time::Instant, NetworkInfo)>>,
 }
 
 impl Core {
@@ -64,6 +65,7 @@ impl Core {
             pty,
             sampler: Mutex::new(Some(sampler)),
             locator: netprobe::Locator::new(),
+            netinfo: Mutex::new(None),
         })
     }
 
@@ -106,6 +108,20 @@ impl Core {
     /// Public IP + city/ISP, cached for half an hour. `None` when offline.
     pub fn location(&self) -> Option<NetLocation> {
         self.locator.locate()
+    }
+
+    /// Gateway + DNS, cached for a minute: they are read by spawning `route`
+    /// and `reg`, which is far too expensive for the 1 Hz repaint.
+    pub fn network_info(&self) -> NetworkInfo {
+        let mut cache = crate::sync::lock(&self.netinfo);
+        if let Some((at, info)) = cache.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return info.clone();
+            }
+        }
+        let info = net::network_info();
+        *cache = Some((std::time::Instant::now(), info.clone()));
+        info
     }
 
     /// Validates and stores new settings, persists them, and returns the values

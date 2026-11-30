@@ -637,6 +637,7 @@ fn dispatch(core: &Core, method: &str, params: Value) -> Result<Value, String> {
         "net_location" => {
             Ok(serde_json::to_value(core.location()).map_err(|e| e.to_string())?)
         }
+        "net_info" => Ok(serde_json::to_value(core.network_info()).map_err(|e| e.to_string())?),
         "set_settings" => {
             #[derive(Deserialize)]
             struct Params {

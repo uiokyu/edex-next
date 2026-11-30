@@ -136,6 +136,13 @@ pub struct NetLocation {
     pub lon: f64,
 }
 
+/// Local routing facts: default gateway and configured resolvers.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NetworkInfo {
+    pub gateway: String,
+    pub dns: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcSnapshot {
     pub pid: u32,

@@ -17,6 +17,7 @@ import type {
   DirListing,
   LatencyReport,
   NetLocation,
+  NetworkInfo,
   Settings,
   Snapshot,
 } from './protocol';
@@ -115,12 +116,21 @@ export const api = {
     }
   },
 
+  async netInfo(): Promise<NetworkInfo | null> {
+    if (!hasBackend) return { gateway: '192.168.1.1', dns: ['1.1.1.1', '8.8.8.8'] };
+    try {
+      return await invoke<NetworkInfo>('net_info');
+    } catch {
+      return null;
+    }
+  },
+
   async setSettings(settings: Settings): Promise<Settings> {
     if (!hasBackend) return settings;
     return invoke<Settings>('set_settings', { settings });
   },
 
-  /** URL the browser can load a local file from (media player, PDF.js). */  /** URL the browser can load a local file from (media player, PDF.js). */
+  /** URL the browser can load a local file from (media player, PDF.js). */
   fileUrl(path: string): string {
     const tauri = (globalThis as { __TAURI__?: TauriGlobal }).__TAURI__;
     const convert = tauri?.core?.convertFileSrc;

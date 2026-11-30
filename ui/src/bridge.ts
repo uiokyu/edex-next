@@ -118,6 +118,8 @@ export async function invoke<T>(
       return rpc<T>('net_probe');
     case 'net_location':
       return rpc<T>('net_location');
+    case 'net_info':
+      return rpc<T>('net_info');
     case 'set_settings':
       return rpc<T>('set_settings', { settings: args.settings });
     case 'fs_list':
