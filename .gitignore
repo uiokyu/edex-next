@@ -6,5 +6,5 @@ ui/dist/
 Thumbs.db
 .idea/
 .vscode/
-apps/desktop/gen/
+apps/desktop/src-tauri/gen/
 dist/
