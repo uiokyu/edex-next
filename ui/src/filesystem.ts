@@ -39,6 +39,7 @@ export interface FileHandlers {
 export class FilePanel {
   private listing: DirListing | null = null;
   private loading = false;
+  private filter = '';
 
   constructor(private readonly host: HTMLElement, private readonly handlers: FileHandlers) {}
 
@@ -105,12 +106,33 @@ export class FilePanel {
     }
     this.host.append(drives);
 
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'fs-search';
+    search.placeholder = 'filter…';
+    search.value = this.filter;
+    search.addEventListener('input', () => {
+      this.filter = search.value;
+      this.render();
+      // Re-focus and restore the caret after the re-render replaced the input.
+      const next = this.host.querySelector<HTMLInputElement>('.fs-search');
+      next?.focus();
+      next?.setSelectionRange(this.filter.length, this.filter.length);
+    });
+    this.host.append(search);
+
+    const visible = this.filter
+      ? listing.entries.filter((entry) =>
+          entry.name.toLowerCase().includes(this.filter.toLowerCase()),
+        )
+      : listing.entries;
+
     const list = div('fs-list');
-    for (const entry of listing.entries.slice(0, 400)) {
+    for (const entry of visible.slice(0, 400)) {
       list.append(this.row(entry));
     }
-    if (listing.entries.length === 0) {
-      list.append(div('fs-empty', 'empty directory'));
+    if (visible.length === 0) {
+      list.append(div('fs-empty', this.filter ? 'no match' : 'empty directory'));
     }
     this.host.append(list);
   }
@@ -142,7 +164,81 @@ export class FilePanel {
     row.addEventListener('dblclick', () => {
       if (!entry.is_dir) this.handlers.system(entry);
     });
+    row.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      this.contextMenu(event.clientX, event.clientY, entry);
+    });
     return row;
+  }
+
+  /** Right-click menu: open, hand to the OS, copy path/name. */
+  private contextMenu(x: number, y: number, entry: FsEntry): void {
+    document.querySelector('.ctx-menu')?.remove();
+
+    const menu = div('ctx-menu');
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+
+    const items: Array<[string, () => void]> = [
+      [
+        entry.is_dir ? 'OPEN' : 'PREVIEW',
+        () => {
+          if (entry.is_dir) void this.load(entry.path);
+          else this.handlers.open(entry);
+        },
+      ],
+      ['OPEN WITH SYSTEM', () => this.handlers.system(entry)],
+      [
+        'COPY PATH',
+        () => {
+          void navigator.clipboard?.writeText(entry.path).catch(() => {});
+        },
+      ],
+      [
+        'COPY NAME',
+        () => {
+          void navigator.clipboard?.writeText(entry.name).catch(() => {});
+        },
+      ],
+    ];
+
+    for (const [label, action] of items) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ctx-item';
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        menu.remove();
+        action();
+      });
+      menu.append(button);
+    }
+
+    document.body.append(menu);
+
+    const close = (event: Event) => {
+      if (!menu.contains(event.target as Node)) {
+        menu.remove();
+        document.removeEventListener('mousedown', close);
+        document.removeEventListener('keydown', onKey);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        menu.remove();
+        document.removeEventListener('mousedown', close);
+        document.removeEventListener('keydown', onKey);
+      }
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+
+    // Keep the menu inside the window.
+    const rect = menu.getBoundingClientRect();
+    if (rect.right > window.innerWidth) menu.style.left = `${window.innerWidth - rect.width - 6}px`;
+    if (rect.bottom > window.innerHeight) {
+      menu.style.top = `${window.innerHeight - rect.height - 6}px`;
+    }
   }
 }
 

@@ -414,9 +414,52 @@ body.no-intro #boot {
 }
 
 #term {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   padding: 5px 7px 6px;
+}
+
+/* terminal tabs */
+.term-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--accent-faint);
+  flex: 0 0 auto;
+}
+
+.term-tab {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font_mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.term-tab:hover {
+  opacity: 0.8;
+}
+
+.term-tab.active {
+  opacity: 1;
+  border-color: var(--accent-faint);
+  background: var(--accent-faint);
+}
+
+.term-host {
+  position: absolute;
+  inset: 5px 7px 6px;
+}
+
+.term-host[hidden] {
+  display: none;
 }
 
 #term .xterm {
@@ -543,6 +586,51 @@ body.no-intro #boot {
   font-size: 10px;
   opacity: 0.45;
   padding: 4px 2px;
+}
+
+.fs-search {
+  width: 100%;
+  padding: 3px 6px;
+  flex: 0 0 auto;
+  border: 1px solid var(--accent-faint);
+  background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.05);
+  color: var(--accent);
+  font-family: var(--font_mono);
+  font-size: 10px;
+  outline: none;
+}
+
+.fs-search::placeholder {
+  opacity: 0.35;
+}
+
+/* context menu */
+.ctx-menu {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 3px;
+  border: 1px solid var(--accent-dim);
+  background: var(--color_light_black);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+}
+
+.ctx-item {
+  padding: 5px 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font_mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctx-item:hover {
+  background: var(--accent-faint);
 }
 
 /* --------------------------------------------------------------- sockets */

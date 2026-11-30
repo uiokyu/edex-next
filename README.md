@@ -27,8 +27,13 @@ edex-next/
 |---|---|
 | Sampler: CPU (per-core), memory, swap, disks, interfaces + IPs, processes, uptime | working, tested |
 | PTY terminal (ConPTY, resize, write, reap) wired to xterm.js | working, tested against a real shell |
+| Five terminal tabs, each with its own PTY session and scrollback | working (`Ctrl+1..5` or click) |
 | File manager: home/drives, directory listing, breadcrumbs, type icons | working |
+| File manager filter (`filter…`) and right-click menu (open / OS / copy path) | working |
 | Socket table (`netstat` parse, listening first) | working, parser tested |
+| Latency + packet loss (TCP handshake to 3 resolvers) | working |
+| Public IP / city / ISP, drawn on the globe | working (needs internet) |
+| Settings page: theme, keyboard, shell, cwd, font, sampling, audio, fullscreen | working (`Ctrl+Shift+S`) |
 | On-screen keyboard from the original `kb_layouts` JSON | working (en-US), highlights real key presses |
 | Dot globe from the original `grid.json` point cloud | working, canvas renderer |
 | PDF reader (PDF.js), media player, text preview | working, via the asset protocol |

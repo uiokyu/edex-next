@@ -1,8 +1,6 @@
 import '@xterm/xterm/css/xterm.css';
 import './edex.css';
 
-import { FitAddon } from '@xterm/addon-fit';
-import { Terminal } from '@xterm/xterm';
 
 import { api } from './api';
 import { audio } from './audio';
@@ -24,6 +22,7 @@ import {
 } from './overlays';
 import { renderConnections, renderSnapshot, setLatency, setLocation } from './panels';
 import type { CoreEvent, FsEntry, Settings } from './protocol';
+import { TerminalTabs } from './terminals';
 import { applyTheme, loadTheme, type TerminalTheme } from './theme';
 
 // Unique per page load: the core keeps PTY sessions alive across reloads, and a
@@ -41,7 +40,7 @@ const TEXT_EXT = new Set([
 
 let settings: Settings | undefined;
 let themeId = 'tron';
-let term: Terminal;
+let tabs: TerminalTabs;
 let filePanel: FilePanel;
 let globe: Globe | null = null;
 
@@ -65,92 +64,73 @@ function b64decode(input: string): Uint8Array {
 
 // ------------------------------------------------------------------ terminal
 
-function startTerminal(theme: TerminalTheme): Terminal {
-  const terminal = new Terminal({
-    fontFamily: theme.fontFamily,
-    fontSize: theme.fontSize,
-    cursorStyle: theme.cursorStyle,
-    cursorBlink: true,
-    theme: theme.theme,
-    scrollback: 5_000,
-    allowTransparency: false,
+const TAB_LABELS = ['MAIN SHELL', 'SHELL 2', 'SHELL 3', 'SHELL 4', 'SHELL 5'];
+
+function startTerminals(theme: TerminalTheme): TerminalTabs {
+  const instance = new TerminalTabs(el('term-tabs'), el('term'), theme, SESSION);
+  instance.mount(TAB_LABELS);
+
+  instance.onData((id, data) => {
+    if (hasBackend) {
+      void api.dispatch({ cmd: 'pty_input', session: id, data: b64encode(data) }).catch(() => {});
+      return;
+    }
+    // Demo mode: echo locally so the tab bar is still explorable.
+    instance.write(id, encoder.encode(data === '\r' ? '\r\n' : data));
   });
 
-  const fit = new FitAddon();
-  terminal.loadAddon(fit);
-  terminal.open(el('term'));
-  fit.fit();
-
-  const observer = new ResizeObserver(() => {
-    try {
-      fit.fit();
-    } catch {
-      // Panel hidden during boot; the next resize settles it.
+  instance.onResize((id, cols, rows) => {
+    if (hasBackend) {
+      void api.dispatch({ cmd: 'pty_resize', session: id, cols, rows }).catch(() => {});
     }
   });
-  observer.observe(el('terminal-panel'));
 
-  if (hasBackend) {
-    terminal.onData((data) => {
-      void api.dispatch({ cmd: 'pty_input', session: SESSION, data: b64encode(data) }).catch(() => {});
-    });
-    terminal.onResize(({ cols, rows }) =>
-      void api.dispatch({ cmd: 'pty_resize', session: SESSION, cols, rows }).catch(() => {}),
-    );
-  } else {
+  instance.onStart((id, cols, rows) => void openSession(id, cols, rows));
+
+  if (!hasBackend) {
     el('term-hint').textContent = 'demo mode (no PTY)';
-    for (const line of demoTypedLines) terminal.writeln(line);
-    terminal.write('\x1b[1;36mdemo>\x1b[0m ');
-    let buffer = '';
-    terminal.onData((data) => {
-      if (data === '\r') {
-        terminal.write('\r\n');
-        if (buffer.trim()) terminal.writeln(`  (would send ${buffer.length} chars to the shell)`);
-        buffer = '';
-        terminal.write('\x1b[1;36mdemo>\x1b[0m ');
-      } else if (data === '\u007f') {
-        if (buffer.length > 0) {
-          buffer = buffer.slice(0, -1);
-          terminal.write('\b \b');
-        }
-      } else if (data >= ' ') {
-        buffer += data;
-        terminal.write(data);
-      }
-    });
+    const first = instance.activeTab;
+    if (first) {
+      for (const line of demoTypedLines) first.terminal.writeln(line);
+      first.terminal.write('\x1b[1;36mdemo>\x1b[0m ');
+    }
+  } else {
+    el('term-hint').textContent = 'local shell';
   }
 
-  return terminal;
+  return instance;
 }
 
-/// Opens the PTY *after* the event subscription exists: ConPTY emits its
-/// startup cursor query immediately, and a subscriber that arrives one frame
-/// later misses it and deadlocks the shell.
-async function openTerminalSession(): Promise<void> {
+/// Opens a PTY *after* the event subscription exists: ConPTY emits its startup
+/// cursor query immediately, and a subscriber that arrives one frame later
+/// misses it and deadlocks the shell.
+async function openSession(id: string, cols: number, rows: number): Promise<void> {
   if (!hasBackend) return;
-  el('term-hint').textContent = 'local shell';
   try {
     await api.dispatch({
       cmd: 'pty_open',
-      session: SESSION,
+      session: id,
       shell: null,
       cwd: null,
-      cols: term.cols,
-      rows: term.rows,
+      cols,
+      rows,
     });
   } catch (error) {
-    term.writeln(`\x1b[31mfailed to start shell: ${String(error)}\x1b[0m`);
+    tabs.write(id, encoder.encode(`\r\n\x1b[31mfailed to start shell: ${String(error)}\x1b[0m\r\n`));
   }
 }
 
 function handleCoreEvent(event: CoreEvent): void {
   switch (event.type) {
     case 'pty_data':
-      term.write(b64decode(event.data));
+      tabs.write(event.session, b64decode(event.data));
       break;
     case 'pty_exit':
-      term.write(
-        `\r\n\x1b[2m[shell exited${event.code === null ? '' : ` with code ${event.code}`}]\x1b[0m\r\n`,
+      tabs.write(
+        event.session,
+        encoder.encode(
+          `\r\n\x1b[2m[shell exited${event.code === null ? '' : ` with code ${event.code}`}]\x1b[0m\r\n`,
+        ),
       );
       audio.play('error');
       break;
@@ -213,11 +193,8 @@ async function applyThemeById(id: string): Promise<void> {
   const terminalTheme = await applyTheme(theme);
   themeId = id;
 
-  if (term) {
-    term.options.theme = terminalTheme.theme;
-    term.options.fontFamily = terminalTheme.fontFamily;
-    term.options.fontSize = terminalTheme.fontSize;
-    term.options.cursorStyle = terminalTheme.cursorStyle;
+  if (tabs) {
+    tabs.applyTheme(terminalTheme);
   }
   filePanel?.refresh();
   globe?.resize();
@@ -232,9 +209,11 @@ async function initKeyboard(layout: string): Promise<void> {
     keyboardView = new KeyboardView(el('keyboard'));
     keyboardView.setHandler((cmd) => {
       if (hasBackend) {
-        void api.dispatch({ cmd: 'pty_input', session: SESSION, data: b64encode(cmd) }).catch(() => {});
+        void api.dispatch({ cmd: 'pty_input', session: tabs.activeId, data: b64encode(cmd) }).catch(
+          () => {},
+        );
       } else {
-        term.write(cmd);
+        tabs.writeActive(cmd);
       }
     });
     // Registered once, not per layout change: re-init must not stack listeners.
@@ -296,7 +275,7 @@ async function applySettings(next: Settings): Promise<void> {
   if (applied.theme !== themeId) {
     await applyThemeById(applied.theme);
   }
-  term.options.fontSize = applied.termFontSize;
+  tabs.setFontSize(applied.termFontSize);
   audio.setEnabled(applied.audio);
   await initKeyboard(applied.keyboard);
 
@@ -367,11 +346,14 @@ async function wireEvents(): Promise<void> {
 }
 
 function bindShortcuts(): void {
+  // Capture phase: xterm consumes keydown inside its textarea, so a bubbling
+  // listener never sees Ctrl+1..5 / Ctrl+Shift+S while the terminal has focus.
   window.addEventListener('keydown', (event) => {
     const ctrl = event.ctrlKey || event.metaKey;
 
     if (ctrl && event.key.toLowerCase() === 'p') {
       event.preventDefault();
+      event.stopPropagation();
       const entries = filePanel.current?.entries ?? [];
       openFinder(entries, {
         onFile: openEntry,
@@ -392,6 +374,12 @@ function bindShortcuts(): void {
       return;
     }
 
+    if (ctrl && !event.shiftKey && /^[1-5]$/.test(event.key)) {
+      event.preventDefault();
+      tabs.activate(Number(event.key) - 1);
+      return;
+    }
+
     if (ctrl && event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
       void loadChoices().then((choices) => {
@@ -408,7 +396,7 @@ function bindShortcuts(): void {
 
     if (ctrl && event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      term.clear();
+      tabs.clearActive();
       return;
     }
 
@@ -416,7 +404,7 @@ function bindShortcuts(): void {
       event.preventDefault();
       void filePanel.load();
     }
-  });
+  }, { capture: true });
 }
 
 async function main(): Promise<void> {
@@ -436,7 +424,7 @@ async function main(): Promise<void> {
   startClock();
   const booting = showBoot(settings?.bootIntro ?? true);
 
-  term = startTerminal(terminalTheme);
+  tabs = startTerminals(terminalTheme);
   filePanel = new FilePanel(el('fs'), {
     open: openEntry,
     system: (entry) => void api.openPath(entry.path).catch(() => {}),
@@ -445,7 +433,7 @@ async function main(): Promise<void> {
 
   await booting;
   await wireEvents();
-  await openTerminalSession();
+  await openSession(tabs.activeId, tabs.activeTab?.terminal.cols ?? 80, tabs.activeTab?.terminal.rows ?? 24);
   await initKeyboard(settings?.keyboard ?? 'en-US');
 
   // The globe payload is ~1 MB; never let it hold up the socket table, the
@@ -461,10 +449,14 @@ async function main(): Promise<void> {
   window.setInterval(() => void pollLocation(), 30 * 60_000);
 
   el('fs-shortcut').textContent = 'ctrl+p find';
-  term.focus();
+  tabs.activeTab?.terminal.focus();
 
   window.addEventListener('beforeunload', () => {
-    if (hasBackend) void api.dispatch({ cmd: 'pty_close', session: SESSION }).catch(() => {});
+    if (hasBackend) {
+      for (const id of tabs.sessions()) {
+        void api.dispatch({ cmd: 'pty_close', session: id }).catch(() => {});
+      }
+    }
   });
 
   // Dev affordance: `?overlay=themes|finder|settings` opens an overlay on boot
