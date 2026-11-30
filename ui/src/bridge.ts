@@ -114,6 +114,12 @@ export async function invoke<T>(
       return rpc<T>('home_dir');
     case 'net_connections':
       return rpc<T>('net_connections', { limit: args.limit ?? null });
+    case 'net_probe':
+      return rpc<T>('net_probe');
+    case 'net_location':
+      return rpc<T>('net_location');
+    case 'set_settings':
+      return rpc<T>('set_settings', { settings: args.settings });
     case 'fs_list':
       return rpc<T>('fs_list', { path: args.path ?? null });
     case 'fs_read':

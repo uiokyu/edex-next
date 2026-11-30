@@ -9,7 +9,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 import { api } from './api';
 import { div } from './format';
-import type { FsEntry } from './protocol';
+import type { FsEntry, Settings } from './protocol';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -250,6 +250,125 @@ export function openFinder(entries: FsEntry[], actions: FinderActions): void {
 
   filter();
   window.setTimeout(() => input.focus(), 30);
+}
+
+// ------------------------------------------------------------------ settings
+
+export interface SettingsChoices {
+  themes: string[];
+  keyboards: string[];
+}
+
+function labelled(label: string, control: HTMLElement): HTMLElement {
+  const row = div('settings-row');
+  const caption = document.createElement('label');
+  caption.textContent = label;
+  row.append(caption, control);
+  return row;
+}
+
+function selectInput(options: string[], value: string): HTMLSelectElement {
+  const select = document.createElement('select');
+  select.className = 'settings-input';
+  for (const option of options) {
+    const node = document.createElement('option');
+    node.value = option;
+    node.textContent = option;
+    if (option === value) node.selected = true;
+    select.append(node);
+  }
+  return select;
+}
+
+function textInput(value: string): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'settings-input';
+  input.value = value;
+  return input;
+}
+
+function numberInput(value: number, min: number, max: number): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.className = 'settings-input';
+  input.value = String(value);
+  input.min = String(min);
+  input.max = String(max);
+  return input;
+}
+
+function checkInput(checked: boolean): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  return input;
+}
+
+export function openSettings(
+  current: Settings,
+  choices: SettingsChoices,
+  onApply: (next: Settings) => void | Promise<void>,
+): void {
+  const { body } = frame('SETTINGS', 'overlay-settings');
+
+  const form = div('settings-form');
+  const theme = selectInput(choices.themes, current.theme);
+  const keyboard = selectInput(choices.keyboards, current.keyboard);
+  const shell = textInput(current.shell);
+  const cwd = textInput(current.cwd);
+  const fontSize = numberInput(current.termFontSize, 8, 40);
+  const interval = numberInput(current.sampleIntervalMs, 250, 10_000);
+  const topProcesses = numberInput(current.topProcesses, 1, 512);
+  const audio = checkInput(current.audio);
+  const fullscreen = checkInput(current.forceFullscreen);
+  const boot = checkInput(current.bootIntro);
+
+  form.append(
+    labelled('THEME', theme),
+    labelled('KEYBOARD', keyboard),
+    labelled('SHELL', shell),
+    labelled('WORKDIR', cwd),
+    labelled('FONT SIZE', fontSize),
+    labelled('SAMPLE (ms)', interval),
+    labelled('PROCESSES', topProcesses),
+    labelled('AUDIO', audio),
+    labelled('FULLSCREEN', fullscreen),
+    labelled('BOOT INTRO', boot),
+  );
+
+  const actions = div('settings-actions');
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'settings-button';
+  cancel.textContent = 'CANCEL';
+  cancel.addEventListener('click', closeOverlay);
+
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'settings-button primary';
+  save.textContent = 'SAVE';
+  save.addEventListener('click', () => {
+    const next: Settings = {
+      ...current,
+      theme: theme.value,
+      keyboard: keyboard.value,
+      shell: shell.value.trim(),
+      cwd: cwd.value.trim(),
+      termFontSize: Number(fontSize.value),
+      sampleIntervalMs: Number(interval.value),
+      topProcesses: Number(topProcesses.value),
+      audio: audio.checked,
+      forceFullscreen: fullscreen.checked,
+      bootIntro: boot.checked,
+    };
+    closeOverlay();
+    void onApply(next);
+  });
+
+  actions.append(cancel, save);
+  form.append(actions);
+  body.append(form);
 }
 
 // ------------------------------------------------------------------ themes

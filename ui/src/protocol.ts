@@ -113,6 +113,7 @@ export type CoreCommand =
 export interface Settings {
   theme: string;
   shell: string;
+  keyboard: string;
   cwd: string;
   termFontSize: number;
   audio: boolean;
@@ -121,6 +122,21 @@ export interface Settings {
   sampleIntervalMs: number;
   topProcesses: number;
   bootIntro: boolean;
+}
+
+export interface LatencyReport {
+  target: string;
+  ms: number | null;
+}
+
+export interface NetLocation {
+  ip: string;
+  city: string;
+  region: string;
+  country: string;
+  isp: string;
+  lat: number;
+  lon: number;
 }
 
 export interface CoreInfo {

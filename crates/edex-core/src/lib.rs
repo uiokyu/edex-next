@@ -14,6 +14,7 @@ pub mod config;
 pub mod error;
 pub mod fs;
 pub mod net;
+pub mod netprobe;
 pub mod paths;
 pub mod pty;
 pub mod sampler;
@@ -31,7 +32,10 @@ use std::sync::{Arc, Mutex, RwLock};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use crossbeam_channel::Receiver;
-use edex_proto::{ConnEntry, CoreCommand, CoreEvent, DirListing, NoticeLevel, Snapshot};
+use edex_proto::{
+    ConnEntry, CoreCommand, CoreEvent, DirListing, LatencyReport, NetLocation, NoticeLevel,
+    Snapshot,
+};
 
 /// Owns every background component and is what the shell holds in its app state.
 pub struct Core {
@@ -40,6 +44,7 @@ pub struct Core {
     latest: LatestSnapshot,
     pty: PtyManager,
     sampler: Mutex<Option<Sampler>>,
+    locator: netprobe::Locator,
 }
 
 impl Core {
@@ -58,6 +63,7 @@ impl Core {
             latest,
             pty,
             sampler: Mutex::new(Some(sampler)),
+            locator: netprobe::Locator::new(),
         })
     }
 
@@ -90,6 +96,51 @@ impl Core {
     /// Socket table for the network panel, already sorted and capped.
     pub fn connections(&self, limit: usize) -> Vec<ConnEntry> {
         net::connections(limit)
+    }
+
+    /// TCP-handshake latency to a few anycast resolvers (see `netprobe`).
+    pub fn probe_latency(&self) -> Vec<LatencyReport> {
+        netprobe::probe()
+    }
+
+    /// Public IP + city/ISP, cached for half an hour. `None` when offline.
+    pub fn location(&self) -> Option<NetLocation> {
+        self.locator.locate()
+    }
+
+    /// Validates and stores new settings, persists them, and returns the values
+    /// actually in effect (clamped/fallback), so the UI never shows a lie.
+    pub fn apply_settings(&self, incoming: Settings) -> Result<Settings> {
+        let mut next = incoming;
+
+        next.term_font_size = next.term_font_size.clamp(8, 40);
+        next.sample_interval_ms = next.sample_interval_ms.clamp(250, 10_000);
+        next.top_processes = next.top_processes.clamp(1, 512);
+        if next.theme.trim().is_empty() {
+            next.theme = Settings::default().theme;
+        }
+        if next.keyboard.trim().is_empty() {
+            next.keyboard = Settings::default().keyboard;
+        }
+        if !std::path::Path::new(&next.cwd).is_dir() {
+            next.cwd = Settings::default().cwd;
+        }
+        if next.shell.trim().is_empty() {
+            next.shell = Settings::default().shell;
+        }
+
+        {
+            let mut current = crate::sync::write(&self.settings);
+            *current = next.clone();
+        }
+
+        // A read-only profile must not make the settings dialog fail: the values
+        // are live for this session either way, we just cannot persist them.
+        if let Err(err) = self.save_settings() {
+            tracing::warn!(%err, "settings applied but not persisted");
+        }
+
+        Ok(next)
     }
 
     /// Pushes a user-facing message; also used as the boot log transport.
@@ -142,9 +193,38 @@ impl Core {
         }
     }
 
-    /// Persists the current settings (theme changes, window mode, ...).
+    /// Persists the current settings (theme changes, window mode, ...). Tries the
+    /// profile first, then a portable file next to the binary.
     pub fn save_settings(&self) -> Result<()> {
-        self.settings().save(&paths::settings_path())
+        let settings = self.settings();
+        let mut last_error = None;
+        for path in paths::settings_candidates() {
+            match settings.save(&path) {
+                Ok(()) => return Ok(()),
+                Err(err) => last_error = Some(err),
+            }
+        }
+        Err(last_error.unwrap_or_else(|| {
+            CoreError::Settings("no writable location for settings.json".into())
+        }))
+    }
+
+    /// Reads the first existing settings file, otherwise defaults — and writes
+    /// them to the first writable location so the user has something to edit.
+    pub fn load_settings() -> Settings {
+        for path in paths::settings_candidates() {
+            if path.is_file() {
+                return Settings::load_or_default(&path);
+            }
+        }
+
+        let defaults = Settings::default();
+        for path in paths::settings_candidates() {
+            if defaults.save(&path).is_ok() {
+                break;
+            }
+        }
+        defaults
     }
 
     /// Stops background work and closes every PTY. `&self` on purpose: the serve
@@ -235,5 +315,35 @@ mod tests {
     fn connection_cap_is_respected() {
         let core = Core::start(Settings::default()).expect("core starts");
         assert!(core.connections(3).len() <= 3);
+    }
+
+    #[test]
+    fn apply_settings_clamps_and_persists() {
+        let core = Core::start(Settings::default()).expect("core starts");
+
+        let mut incoming = Settings::default();
+        incoming.term_font_size = 999;
+        incoming.sample_interval_ms = 1;
+        incoming.top_processes = 10_000;
+        incoming.theme = "  ".into();
+        incoming.cwd = "D:\\this-does-not-exist-edex".into();
+
+        let applied = core.apply_settings(incoming).expect("settings apply");
+        assert_eq!(applied.term_font_size, 40);
+        assert_eq!(applied.sample_interval_ms, 250);
+        assert_eq!(applied.top_processes, 512);
+        assert_eq!(applied.theme, Settings::default().theme);
+        assert_eq!(applied.cwd, Settings::default().cwd);
+
+        // The stored copy is the clamped one, not the request.
+        assert_eq!(core.settings().term_font_size, 40);
+    }
+
+    #[test]
+    fn latency_probe_always_reports_every_target() {
+        let core = Core::start(Settings::default()).expect("core starts");
+        let reports = core.probe_latency();
+        assert_eq!(reports.len(), 3);
+        assert!(reports.iter().all(|report| !report.target.is_empty()));
     }
 }

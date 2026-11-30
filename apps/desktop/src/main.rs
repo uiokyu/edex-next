@@ -225,6 +225,27 @@ fn dispatch(state: State<'_, AppState>, command: CoreCommand) -> Result<(), Stri
     core.dispatch(command).map_err(|err| err.to_string())
 }
 
+/// Validated write of the whole settings object, returns what actually applies.
+#[tauri::command]
+fn set_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+    let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
+    core.apply_settings(settings).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn net_probe(state: State<'_, AppState>) -> Vec<edex_proto::LatencyReport> {
+    state
+        .core
+        .lock()
+        .map(|core| core.probe_latency())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn net_location(state: State<'_, AppState>) -> Option<edex_proto::NetLocation> {
+    state.core.lock().ok().and_then(|core| core.location())
+}
+
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>) -> Result<(), String> {
     let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
@@ -301,7 +322,7 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
             log_line("setup: enter");
-            let settings = Settings::load_or_default(&paths::settings_path());
+            let settings = Core::load_settings();
             log_line(&format!(
                 "setup: settings loaded (theme={}, fullscreen={}, cwd={})",
                 settings.theme, settings.force_fullscreen, settings.cwd
@@ -396,7 +417,11 @@ fn main() {
             settings,
             dispatch,
             save_settings,
+            set_settings,
+            net_probe,
+            net_location,
             core_info,
+
             fs_list,
             fs_read,
             open_path,

@@ -14,6 +14,8 @@ pub struct Settings {
     pub theme: String,
     /// Absolute path to the shell binary to spawn.
     pub shell: String,
+    /// Keyboard layout id, i.e. the file stem inside `assets/kb_layouts`.
+    pub keyboard: String,
     /// Working directory handed to new terminals.
     pub cwd: String,
     pub term_font_size: u16,
@@ -32,6 +34,7 @@ impl Default for Settings {
         Self {
             theme: "tron".to_string(),
             shell: default_shell(),
+            keyboard: "en-US".to_string(),
             cwd: default_cwd(),
             term_font_size: 15,
             audio: true,

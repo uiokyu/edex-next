@@ -17,11 +17,12 @@ import {
   openFinder,
   openMedia,
   openPdf,
+  openSettings,
   openText,
   openThemes,
   overlayOpen,
 } from './overlays';
-import { renderConnections, renderSnapshot } from './panels';
+import { renderConnections, renderSnapshot, setLatency, setLocation } from './panels';
 import type { CoreEvent, FsEntry, Settings } from './protocol';
 import { applyTheme, loadTheme, type TerminalTheme } from './theme';
 
@@ -224,31 +225,111 @@ async function applyThemeById(id: string): Promise<void> {
 
 // ------------------------------------------------------------------- modules
 
-async function initKeyboard(): Promise<void> {
-  const host = el('keyboard');
-  const view = new KeyboardView(host);
-  try {
-    const response = await fetch('assets/kb_layouts/en-US.json');
-    view.render((await response.json()) as KeyboardLayout);
-  } catch (error) {
-    console.warn('keyboard layout unavailable', error);
-    return;
+let keyboardView: KeyboardView | null = null;
+
+async function initKeyboard(layout: string): Promise<void> {
+  if (!keyboardView) {
+    keyboardView = new KeyboardView(el('keyboard'));
+    keyboardView.setHandler((cmd) => {
+      if (hasBackend) {
+        void api.dispatch({ cmd: 'pty_input', session: SESSION, data: b64encode(cmd) }).catch(() => {});
+      } else {
+        term.write(cmd);
+      }
+    });
+    // Registered once, not per layout change: re-init must not stack listeners.
+    window.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      keyboardView?.highlight(event);
+      audio.play('keyboard');
+    });
   }
 
-  view.setHandler((cmd) => {
-    if (hasBackend) {
-      void api.dispatch({ cmd: 'pty_input', session: SESSION, data: b64encode(cmd) }).catch(() => {});
-    } else {
-      term.write(cmd);
+  try {
+    const response = await fetch(`assets/kb_layouts/${layout}.json`);
+    keyboardView.render((await response.json()) as KeyboardLayout);
+  } catch (error) {
+    console.warn(`keyboard layout "${layout}" unavailable`, error);
+  }
+}
+
+const DEFAULT_SETTINGS: Settings = {
+  theme: 'tron',
+  shell: '',
+  keyboard: 'en-US',
+  cwd: '',
+  termFontSize: 15,
+  audio: true,
+  forceFullscreen: true,
+  kiosk: false,
+  sampleIntervalMs: 1000,
+  topProcesses: 12,
+  bootIntro: true,
+};
+
+async function loadChoices(): Promise<{ themes: string[]; keyboards: string[] }> {
+  const read = async (url: string, fallback: string[]): Promise<string[]> => {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(String(response.status));
+      return (await response.json()) as string[];
+    } catch {
+      return fallback;
     }
-  });
+  };
+  return {
+    themes: await read('assets/themes/index.json', [settings?.theme ?? 'tron']),
+    keyboards: await read('assets/kb_layouts/index.json', [settings?.keyboard ?? 'en-US']),
+  };
+}
 
-  window.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    view.highlight(event);
-    audio.play('keyboard');
-  });
+async function applySettings(next: Settings): Promise<void> {
+  let applied = next;
+  try {
+    applied = await api.setSettings(next);
+  } catch (error) {
+    console.warn('settings were not accepted, keeping the previous values', error);
+    return;
+  }
+  settings = applied;
 
+  if (applied.theme !== themeId) {
+    await applyThemeById(applied.theme);
+  }
+  term.options.fontSize = applied.termFontSize;
+  audio.setEnabled(applied.audio);
+  await initKeyboard(applied.keyboard);
+
+  if (inTauriShell()) {
+    const windowApi = (globalThis as { __TAURI__?: { window?: { getCurrentWindow?: () => { setFullscreen: (v: boolean) => Promise<void> } } } }).__TAURI__?.window;
+    try {
+      await windowApi?.getCurrentWindow?.().setFullscreen(applied.forceFullscreen);
+    } catch (error) {
+      console.warn('fullscreen change rejected', error);
+    }
+  }
+
+  audio.play('granted');
+  el('settings-hint').textContent = 'saved';
+  window.setTimeout(() => {
+    el('settings-hint').textContent = 'ctrl+shift+s settings';
+  }, 1500);
+}
+
+function inTauriShell(): boolean {
+  return Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
+}
+
+async function pollLatency(): Promise<void> {
+  const reports = await api.probeLatency();
+  setLatency(reports);
+}
+
+async function pollLocation(): Promise<void> {
+  const location = await api.location();
+  if (!location) return;
+  setLocation(location);
+  globe?.setMarker(location.lat, location.lon);
 }
 
 async function initGlobe(): Promise<void> {
@@ -311,6 +392,14 @@ function bindShortcuts(): void {
       return;
     }
 
+    if (ctrl && event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      void loadChoices().then((choices) => {
+        openSettings(settings ?? DEFAULT_SETTINGS, choices, applySettings);
+      });
+      return;
+    }
+
     if (event.key === 'Escape' && overlayOpen()) {
       event.preventDefault();
       closeOverlay();
@@ -357,15 +446,19 @@ async function main(): Promise<void> {
   await booting;
   await wireEvents();
   await openTerminalSession();
-  await initKeyboard();
+  await initKeyboard(settings?.keyboard ?? 'en-US');
 
   // The globe payload is ~1 MB; never let it hold up the socket table, the
   // shortcuts or anything else that is already ready to run.
   void pollConnections();
+  void pollLatency();
   window.setInterval(() => void pollConnections(), 4_000);
+  window.setInterval(() => void pollLatency(), 5_000);
   window.addEventListener('resize', () => globe?.resize());
   bindShortcuts();
   void initGlobe();
+  void pollLocation();
+  window.setInterval(() => void pollLocation(), 30 * 60_000);
 
   el('fs-shortcut').textContent = 'ctrl+p find';
   term.focus();
@@ -374,8 +467,8 @@ async function main(): Promise<void> {
     if (hasBackend) void api.dispatch({ cmd: 'pty_close', session: SESSION }).catch(() => {});
   });
 
-  // Dev affordance: `?overlay=themes|finder` opens an overlay on boot so the
-  // panels can be screenshotted headlessly without scripting the UI.
+  // Dev affordance: `?overlay=themes|finder|settings` opens an overlay on boot
+  // so the panels can be screenshotted headlessly without scripting the UI.
   const overlay = new URLSearchParams(location.search).get('overlay');
   if (overlay === 'themes') {
     void openThemes(themeId, (id) => void applyThemeById(id));
@@ -383,6 +476,10 @@ async function main(): Promise<void> {
     openFinder(filePanel.current?.entries ?? [], {
       onFile: openEntry,
       onDir: (entry) => void filePanel.load(entry.path),
+    });
+  } else if (overlay === 'settings') {
+    void loadChoices().then((choices) => {
+      openSettings(settings ?? DEFAULT_SETTINGS, choices, applySettings);
     });
   }
 }

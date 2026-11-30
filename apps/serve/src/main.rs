@@ -79,7 +79,7 @@ async fn main() {
         println!("serving UI embedded in this binary");
     }
 
-    let settings = Settings::load_or_default(&paths::settings_path());
+    let settings = Core::load_settings();
     let core = match Core::start(settings) {
         Ok(core) => Arc::new(core),
         Err(err) => {
@@ -629,6 +629,22 @@ fn dispatch(core: &Core, method: &str, params: Value) -> Result<Value, String> {
             let params: Params = serde_json::from_value(params).unwrap_or_default();
             let rows = core.connections(params.limit.unwrap_or(48));
             Ok(serde_json::to_value(rows).map_err(|e| e.to_string())?)
+        }
+        "net_probe" => {
+            let reports = core.probe_latency();
+            Ok(serde_json::to_value(reports).map_err(|e| e.to_string())?)
+        }
+        "net_location" => {
+            Ok(serde_json::to_value(core.location()).map_err(|e| e.to_string())?)
+        }
+        "set_settings" => {
+            #[derive(Deserialize)]
+            struct Params {
+                settings: Settings,
+            }
+            let params: Params = serde_json::from_value(params).map_err(|e| e.to_string())?;
+            let applied = core.apply_settings(params.settings).map_err(as_error)?;
+            Ok(serde_json::to_value(applied).map_err(|e| e.to_string())?)
         }
         "pty_open" => {
             #[derive(Deserialize)]

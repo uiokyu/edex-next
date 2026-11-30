@@ -13,6 +13,7 @@ interface Tile {
 export class Globe {
   private points: Float32Array = new Float32Array(0);
   private pins: number[] = [];
+  private marker: { lat: number; lon: number } | null = null;
   private radius = 700;
   private angle = 0;
   private raf = 0;
@@ -22,6 +23,17 @@ export class Globe {
 
   get pointCount(): number {
     return this.points.length / 3;
+  }
+
+  /// Marks the public-IP location; drawn every frame like the other pins.
+  setMarker(lat: number, lon: number): void {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (lat === 0 && lon === 0) return;
+    this.marker = { lat, lon };
+  }
+
+  clearMarker(): void {
+    this.marker = null;
   }
 
   async load(url = 'assets/misc/grid.json'): Promise<void> {
@@ -152,6 +164,34 @@ export class Globe {
       ctx.beginPath();
       ctx.arc(px, py, glow * 2.6, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Public-IP marker: brighter, with an outer ring so it reads as "you are here".
+    if (this.marker) {
+      const phi = (this.marker.lat * Math.PI) / 180;
+      const theta = (this.marker.lon * Math.PI) / 180;
+      const x = this.radius * Math.cos(phi) * Math.sin(theta);
+      const y = this.radius * Math.sin(phi);
+      const z = this.radius * Math.cos(phi) * Math.cos(theta);
+
+      const rx = x * cos + z * sin;
+      const rz = -x * sin + z * cos;
+      if (rz > 0) {
+        const perspective = camera / (camera - rz);
+        const px = cx + rx * perspective * scale;
+        const py = cy - y * perspective * scale;
+        const radius = 3.2 * this.dpr;
+
+        ctx.strokeStyle = `rgba(${r},${g},${b},0.35)`;
+        ctx.beginPath();
+        ctx.arc(px, py, radius * 3.4, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(${r},${g},${b},1)`;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 }

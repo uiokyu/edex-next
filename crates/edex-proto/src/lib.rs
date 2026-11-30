@@ -110,6 +110,32 @@ pub struct DirListing {
     pub drives: Vec<DriveInfo>,
 }
 
+/// One connectivity probe. `ms` is `None` when the target did not answer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LatencyReport {
+    pub target: String,
+    pub ms: Option<u32>,
+}
+
+impl LatencyReport {
+    pub fn reachable(&self) -> bool {
+        self.ms.is_some()
+    }
+}
+
+/// Where the public IP says we are. Filled in best-effort; every field may be
+/// empty when the lookup is unavailable (offline, rate limited, blocked).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NetLocation {
+    pub ip: String,
+    pub city: String,
+    pub region: String,
+    pub country: String,
+    pub isp: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcSnapshot {
     pub pid: u32,

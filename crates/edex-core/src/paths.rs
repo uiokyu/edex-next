@@ -15,6 +15,19 @@ pub fn settings_path() -> PathBuf {
     data_dir().join("settings.json")
 }
 
+/// Where settings may live, in priority order: the per-user profile first, then
+/// a portable file next to the binary. A read-only profile (locked-down account,
+/// roaming policy, USB stick) must not make the app forget everything.
+pub fn settings_candidates() -> Vec<PathBuf> {
+    let mut candidates = vec![settings_path()];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("settings.json"));
+        }
+    }
+    candidates
+}
+
 pub fn window_state_path() -> PathBuf {
     data_dir().join("window-state.json")
 }

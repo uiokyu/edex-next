@@ -15,6 +15,8 @@ import type {
   ConnEntry,
   CoreCommand,
   DirListing,
+  LatencyReport,
+  NetLocation,
   Settings,
   Snapshot,
 } from './protocol';
@@ -79,7 +81,46 @@ export const api = {
     }
   },
 
-  /** URL the browser can load a local file from (media player, PDF.js). */
+  async probeLatency(): Promise<LatencyReport[]> {
+    if (!hasBackend) {
+      return [
+        { target: 'cloudflare', ms: 12 + Math.round(Math.random() * 6) },
+        { target: 'google', ms: 18 + Math.round(Math.random() * 8) },
+        { target: 'quad9', ms: 22 + Math.round(Math.random() * 10) },
+      ];
+    }
+    try {
+      return await invoke<LatencyReport[]>('net_probe');
+    } catch {
+      return [];
+    }
+  },
+
+  async location(): Promise<NetLocation | null> {
+    if (!hasBackend) {
+      return {
+        ip: '203.0.113.42',
+        city: 'Shanghai',
+        region: 'Shanghai',
+        country: 'China',
+        isp: 'Demo Network',
+        lat: 31.22,
+        lon: 121.46,
+      };
+    }
+    try {
+      return await invoke<NetLocation | null>('net_location');
+    } catch {
+      return null;
+    }
+  },
+
+  async setSettings(settings: Settings): Promise<Settings> {
+    if (!hasBackend) return settings;
+    return invoke<Settings>('set_settings', { settings });
+  },
+
+  /** URL the browser can load a local file from (media player, PDF.js). */  /** URL the browser can load a local file from (media player, PDF.js). */
   fileUrl(path: string): string {
     const tauri = (globalThis as { __TAURI__?: TauriGlobal }).__TAURI__;
     const convert = tauri?.core?.convertFileSrc;

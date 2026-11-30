@@ -800,6 +800,77 @@ body.no-intro #boot {
   font-size: 9px;
 }
 
+/* settings */
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 620px;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-row label {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.settings-input {
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid var(--accent-faint);
+  background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.05);
+  color: var(--accent);
+  font-family: var(--font_mono);
+  font-size: 11px;
+  outline: none;
+}
+
+.settings-input:focus {
+  border-color: var(--accent-dim);
+}
+
+.settings-row input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings-button {
+  padding: 6px 14px;
+  border: 1px solid var(--accent-faint);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font_mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+.settings-button:hover {
+  background: var(--accent-faint);
+}
+
+.settings-button.primary {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent-faint) inset;
+}
+
 /* themes */
 
 .theme-grid {
