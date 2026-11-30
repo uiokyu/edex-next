@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>eDEX</title>
+  </head>
+  <body class="solidBackground">
+    <div id="boot" aria-hidden="true">
+      <pre id="boot-log"></pre>
+    </div>
+
+    <div id="shell" hidden>
+      <header id="topbar">
+        <div class="brand">
+          <span class="logo">eDEX</span>
+          <span class="tag" id="core-tag">CORE OFFLINE</span>
+        </div>
+        <div class="status">
+          <span id="host">--</span>
+          <span class="sep">/</span>
+          <span id="uptime">--</span>
+          <span class="sep">/</span>
+          <time id="clock">--:--:--</time>
+        </div>
+      </header>
+
+      <main id="grid">
+        <aside class="col">
+          <section class="panel">
+            <h2>SYSTEM</h2>
+            <div class="body" id="sys"></div>
+          </section>
+          <section class="panel grow">
+            <h2>CPU</h2>
+            <div class="body" id="cpu"></div>
+          </section>
+          <section class="panel">
+            <h2>NETWORK</h2>
+            <div class="body" id="net"></div>
+          </section>
+        </aside>
+
+        <section class="panel terminal" id="terminal-panel">
+          <h2>
+            <span>TERMINAL</span>
+            <span class="hint" id="term-hint">local shell</span>
+          </h2>
+          <div id="term"></div>
+        </section>
+
+        <aside class="col">
+          <section class="panel">
+            <h2>MEMORY</h2>
+            <div class="body" id="mem"></div>
+          </section>
+          <section class="panel grow">
+            <h2>PROCESSES</h2>
+            <div class="body" id="proc"></div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

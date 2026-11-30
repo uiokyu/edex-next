@@ -1,0 +1,8 @@
+/target
+node_modules/
+ui/dist/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

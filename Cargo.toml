@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/edex-proto", "crates/edex-core", "apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version = "1.85"
+
+[workspace.dependencies]
+edex-proto = { path = "crates/edex-proto" }
+edex-core = { path = "crates/edex-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+crossbeam-channel = "0.5"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Vendored, one-line patch of `infer` 0.22.0. The published crate trips an
+# internal compiler error on the toolchain used here (see docs/ARCHITECTURE.md).
+# Remove this section — and `vendor/infer` — once the toolchain is known good.
+[patch.crates-io]
+infer = { path = "vendor/infer" }
