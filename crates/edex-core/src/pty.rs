@@ -31,11 +31,13 @@ pub struct PtySpec {
     /// Answer ConPTY's startup cursor-position query (`ESC[6n`) from the core.
     ///
     /// Windows' ConPTY asks the terminal where the cursor is and *blocks the
-    /// child until someone answers*. A real terminal emulator (xterm.js)
-    /// answers on its own, so with a browser UI this must stay `false`,
-    /// otherwise the shell receives a second, stray `ESC[1;1R` as typed input.
-    /// Headless consumers — the daemon, the test suite — have no emulator and
-    /// must set this to `true`, which is what [`PtySpec::headless`] does.
+    /// child until someone answers*. A real emulator (xterm.js) answers on its
+    /// own, but the answer can be lost — for example when a client subscribes to
+    /// the event stream a moment after the PTY was opened. Answering from the
+    /// core costs nothing (ConPTY consumes the report as a terminal response, not
+    /// as keyboard input) and turns a silent deadlock into a working shell, so it
+    /// is on by default. Set it to `false` only if a frontend needs to own the
+    /// handshake.
     pub auto_reply_dsr: bool,
 }
 
@@ -48,7 +50,7 @@ impl PtySpec {
             cwd: None,
             cols: 120,
             rows: 32,
-            auto_reply_dsr: false,
+            auto_reply_dsr: true,
         }
     }
 

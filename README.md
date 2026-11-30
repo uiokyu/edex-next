@@ -15,6 +15,7 @@ edex-next/
 ├── crates/edex-proto/     # wire types shared by core and any frontend
 ├── crates/edex-core/      # sampler, PTY, filesystem, sockets, settings  (no Tauri!)
 ├── apps/desktop/          # thin Tauri shell: window + invoke + event bridge
+├── apps/serve/            # localhost mode: HTTP + WebSocket, same core and UI
 ├── ui/                    # Vite + TypeScript + xterm.js front end
 ├── vendor/infer/          # one-line patch, see docs/ARCHITECTURE.md
 └── docs/ARCHITECTURE.md   # design, module mapping, toolchain notes
@@ -46,24 +47,23 @@ removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
+Two ways to run the same core and the same UI:
+
 ```bash
-# core: no webview, no node, no Electron
-cargo test --workspace
-
-# UI in a plain browser, with demo data (no Rust build needed)
-cd ui && npm install && npm run dev     # http://localhost:5173
-
-# full desktop app, dev mode (debug builds load the Vite dev server)
-cd ui && npm run dev                    # terminal 1
-cargo run -p edex-desktop               # terminal 2
-
-# full desktop app, self-contained binary (uses ui/dist, no dev server)
+# 1) localhost mode — works on any machine with a browser (no WebView2 needed)
 npm --prefix ui run build
-cargo build --release -p edex-desktop
+cargo run -p edex-serve -- --port 7333 --open        # http://127.0.0.1:7333
+
+# 2) desktop window (Tauri + WebView2)
+cd ui && npm run dev                                 # terminal 1 (debug builds)
+cargo run -p edex-desktop                            # terminal 2
 ```
 
-Prerequisites: Rust 1.85+, Node 20+, WebView2 runtime (preinstalled on Windows
-10 1803+ / Windows 11).
+The desktop build in `target/release/edex-desktop.exe` embeds the UI and needs
+no dev server. Prerequisites: Rust 1.85+, Node 20+, and for the desktop shell a
+WebView2 runtime.
+
+![live data through edex-serve](docs/ui-live.png)
 
 The window is borderless and starts fullscreen (`forceFullscreen` in
 `%APPDATA%\edex\settings.json`); `Alt+F4` closes it.
@@ -73,7 +73,7 @@ The window is borderless and starts fullscreen (`forceFullscreen` in
 > with `Failed to setup app: ... (os error 5)` — WebView2 cannot create its
 > environment there. That is the sandbox denying writes, not an application bug.
 
-### Troubleshooting: the window never appears
+### Troubleshooting: the desktop window never appears
 
 The shell writes a log with a full panic backtrace before it dies:
 
@@ -84,10 +84,15 @@ The shell writes a log with a full panic backtrace before it dies:
 Current status on this machine: a **stock `tauri` hello-world fails the same
 way** (`E_ACCESSDENIED` while creating the WebView2 environment), from a normal
 interactive session, with no job object, AppContainer token, AppLocker, WDAC or
-Defender ASR rules involved. The WebView2 runtime (159.0.4402.13) is installed
-and used by other apps. That puts the failure outside this application's code —
-see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9 for the full evidence and the
-options (repair the WebView2 runtime, or run the UI in a browser instead).
+Defender ASR rules involved — while a tao-only window opens fine and the WebView2
+runtime (159.0.4402.13) is installed and used by other apps. That puts the
+failure outside this application's code; see
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9 for the evidence.
+
+**Use `edex-serve` instead** — that is exactly why it exists. It runs the same
+core and serves the same UI on `http://127.0.0.1:7333`, with a WebSocket carrying
+the `edex-proto` contract instead of Tauri IPC. Real terminals, real files, real
+sockets; no WebView2 involved.
 
 ## Keys
 

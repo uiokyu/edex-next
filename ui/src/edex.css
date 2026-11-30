@@ -1,4 +1,4 @@
-﻿/* eDEX shell styling.
+/* eDEX shell styling.
  *
  * Driven by the original theme variables (--color_r/g/b, --font_main, ...) so
  * the 21 shipped theme JSONs keep working verbatim.
@@ -242,6 +242,24 @@ body.no-intro #boot {
   line-height: 1.5;
   min-height: 0;
   overflow: hidden;
+}
+
+.col > .panel {
+  flex: 0 0 auto;
+}
+
+.col > .panel.grow {
+  flex: 1 1 auto;
+  min-height: 120px;
+}
+
+#sockets-panel {
+  flex: 0 0 auto;
+  max-height: 168px;
+}
+
+#fs-panel {
+  min-height: 170px;
 }
 
 .panel.grow {

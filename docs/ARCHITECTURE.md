@@ -213,21 +213,30 @@ token, interactive window station), scheduled task launch. All identical.
 
 Conclusion: WebView2 environment creation returns `E_ACCESSDENIED` for *any*
 Tauri host on this machine, so this is an environment/runtime problem, not a
-defect in this codebase. Options, in order of cost:
+defect in this codebase. A tao-only probe (native window, no WebView2) opens
+normally, and the core's PTY works once driven over WebSocket.
 
-1. **Repair the WebView2 runtime** — run the Evergreen bootstrapper
-   (`https://go.microsoft.com/fwlink/p/?LinkId=2124703`) or repair Edge; then
-   re-run `target\release\edex-desktop.exe`.
-2. **Run the UI in a browser** — `npm --prefix ui run dev` gives the complete
-   interface with demo data today; a small `edex-serve` mode (core + HTTP + WS)
-   would make that a real product fallback and is the recommended next step if
-   WebView2 stays broken.
-3. **Electron shell** — guaranteed to run here (the old app did), at the cost of
-   the footprint win that motivated Tauri.
+**Resolution: `apps/serve`.** The UI is plain web code, so the app no longer
+depends on WebView2 being able to start a host:
 
-The shell already writes `%APPDATA%\edex\desktop.log` (falling back next to the
-exe) with the panic, a backtrace, the session/window-station/job state and the
-environment paths, so a different machine can be diagnosed from the log alone.
+```
+edex-serve --port 7333 [--dist ui/dist] [--open]     → http://127.0.0.1:7333
+```
+
+* the same `Core` (sampler, PTY, filesystem, sockets) runs in-process;
+* `GET /` serves the built UI, `GET /file?path=` streams local files for PDF.js
+  and `<video>` (an http page cannot read `file://`);
+* `GET /ws` is one WebSocket per page: JSON-RPC in (`fs_list`, `pty_open`,
+  `pty_input`, `pty_resize`, `pty_close`, `net_connections`, `set_theme`, …) and
+  `CoreEvent`s out — the same `edex-proto` contract the Tauri shell uses.
+
+`ui/src/bridge.ts` picks the transport at runtime (Tauri IPC → WebSocket →
+offline demo), so both shells and the static demo share one code path.
+
+Two bugs this exposed, both fixed: a fixed PTY session name broke the second
+page load (`already exists` — now a per-load random suffix), and ConPTY's
+startup `ESC[6n` was lost when the client subscribed after opening the PTY
+(the core now answers it itself, `PtySpec::auto_reply_dsr`).
 
 
 ## 8. Risks

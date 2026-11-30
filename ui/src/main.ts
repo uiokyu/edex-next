@@ -6,7 +6,7 @@ import { Terminal } from '@xterm/xterm';
 
 import { api } from './api';
 import { audio } from './audio';
-import { inTauri, onCoreEvent } from './bridge';
+import { hasBackend, onCoreEvent } from './bridge';
 import { demoBootLines, demoTypedLines } from './demo';
 import { FilePanel } from './filesystem';
 import { el } from './format';
@@ -25,7 +25,9 @@ import { renderConnections, renderSnapshot } from './panels';
 import type { CoreEvent, FsEntry, Settings } from './protocol';
 import { applyTheme, loadTheme, type TerminalTheme } from './theme';
 
-const SESSION = 'main';
+// Unique per page load: the core keeps PTY sessions alive across reloads, and a
+// fixed name would make the second load fail with "already exists".
+const SESSION = `main-${Math.random().toString(36).slice(2, 10)}`;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const AUDIO_EXT = new Set(['mp3', 'wav', 'flac', 'ogg', 'm4a']);
@@ -87,24 +89,13 @@ function startTerminal(theme: TerminalTheme): Terminal {
   });
   observer.observe(el('terminal-panel'));
 
-  if (inTauri) {
+  if (hasBackend) {
     terminal.onData((data) => {
       void api.dispatch({ cmd: 'pty_input', session: SESSION, data: b64encode(data) }).catch(() => {});
     });
     terminal.onResize(({ cols, rows }) =>
       void api.dispatch({ cmd: 'pty_resize', session: SESSION, cols, rows }).catch(() => {}),
     );
-    void api
-      .dispatch({
-        cmd: 'pty_open',
-        session: SESSION,
-        shell: null,
-        cwd: null,
-        cols: terminal.cols,
-        rows: terminal.rows,
-      })
-      .catch((error) => terminal.writeln(`\x1b[31mfailed to start shell: ${String(error)}\x1b[0m`));
-    el('term-hint').textContent = 'local shell';
   } else {
     el('term-hint').textContent = 'demo mode (no PTY)';
     for (const line of demoTypedLines) terminal.writeln(line);
@@ -129,6 +120,26 @@ function startTerminal(theme: TerminalTheme): Terminal {
   }
 
   return terminal;
+}
+
+/// Opens the PTY *after* the event subscription exists: ConPTY emits its
+/// startup cursor query immediately, and a subscriber that arrives one frame
+/// later misses it and deadlocks the shell.
+async function openTerminalSession(): Promise<void> {
+  if (!hasBackend) return;
+  el('term-hint').textContent = 'local shell';
+  try {
+    await api.dispatch({
+      cmd: 'pty_open',
+      session: SESSION,
+      shell: null,
+      cwd: null,
+      cols: term.cols,
+      rows: term.rows,
+    });
+  } catch (error) {
+    term.writeln(`\x1b[31mfailed to start shell: ${String(error)}\x1b[0m`);
+  }
 }
 
 function handleCoreEvent(event: CoreEvent): void {
@@ -225,7 +236,7 @@ async function initKeyboard(): Promise<void> {
   }
 
   view.setHandler((cmd) => {
-    if (inTauri) {
+    if (hasBackend) {
       void api.dispatch({ cmd: 'pty_input', session: SESSION, data: b64encode(cmd) }).catch(() => {});
     } else {
       term.write(cmd);
@@ -264,7 +275,7 @@ async function wireEvents(): Promise<void> {
   const snapshot = await api.snapshot();
   if (snapshot) renderSnapshot(snapshot);
 
-  if (inTauri) {
+  if (hasBackend) {
     await onCoreEvent(handleCoreEvent);
     el('core-tag').textContent = 'CORE ONLINE';
     el('core-tag').classList.add('live');
@@ -345,6 +356,7 @@ async function main(): Promise<void> {
 
   await booting;
   await wireEvents();
+  await openTerminalSession();
   await initKeyboard();
   await initGlobe();
   void pollConnections();
@@ -354,6 +366,10 @@ async function main(): Promise<void> {
 
   el('fs-shortcut').textContent = 'ctrl+p find';
   term.focus();
+
+  window.addEventListener('beforeunload', () => {
+    if (hasBackend) void api.dispatch({ cmd: 'pty_close', session: SESSION }).catch(() => {});
+  });
 
   // Dev affordance: `?overlay=themes|finder` opens an overlay on boot so the
   // panels can be screenshotted headlessly without scripting the UI.

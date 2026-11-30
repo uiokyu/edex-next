@@ -1,0 +1,22 @@
+[package]
+name = "edex-serve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "edex-serve"
+path = "src/main.rs"
+
+[dependencies]
+edex-proto.workspace = true
+edex-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs"] }
+tower-http = { version = "0.6", features = ["fs", "trace"] }
+futures-util = "0.3"
+mime_guess = "2"
