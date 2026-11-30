@@ -31,6 +31,12 @@ export interface Theme {
     selection?: string;
   };
   injectCSS?: string;
+  globe?: {
+    base?: string;
+    marker?: string;
+    pin?: string;
+    satellite?: string;
+  };
 }
 
 export interface TerminalTheme {
@@ -44,6 +50,94 @@ export interface TerminalTheme {
     cursorAccent: string;
     selectionBackground: string;
   };
+  /** Layout variants encoded by the theme's `injectCSS`, mapped to our DOM. */
+  layout: ThemeLayout;
+  /** Dot / marker colours from the theme's `globe` section. */
+  globe: GlobePalette;
+}
+
+/// The original themes change layout through `injectCSS`, not just colours:
+/// `-notype` hides the keyboard, some make the file manager full width, the
+/// `disrupted` pair shifts the shell, `typeleft` moves panels around. Their CSS
+/// targets the Electron DOM, so it is translated into classes on <body> instead
+/// of being pasted verbatim (the raw text is still injected for anything that
+/// happens to match).
+export interface ThemeLayout {
+  hideKeyboard: boolean;
+  wideKeyboard: boolean;
+  filesystemFull: boolean;
+  filesystemHidden: boolean;
+  disrupted: boolean;
+  typeLeft: boolean;
+  focusCompact: boolean;
+  raw: string;
+}
+
+export interface GlobePalette {
+  base: string;
+  marker: string;
+}
+
+export const EMPTY_LAYOUT: ThemeLayout = {
+  hideKeyboard: false,
+  wideKeyboard: false,
+  filesystemFull: false,
+  filesystemHidden: false,
+  disrupted: false,
+  typeLeft: false,
+  focusCompact: false,
+  raw: '',
+};
+
+const LAYOUT_CLASSES = [
+  'layout-hide-keyboard',
+  'layout-wide-keyboard',
+  'layout-fs-full',
+  'layout-fs-hidden',
+  'layout-disrupted',
+  'layout-type-left',
+  'layout-focus',
+];
+
+export function layoutOf(theme: Theme): ThemeLayout {
+  const raw = theme.injectCSS ?? '';
+  const has = (pattern: RegExp) => pattern.test(raw);
+  return {
+    // section#keyboard{display:none}
+    hideKeyboard: has(/section#keyboard\s*\{[^}]*display\s*:\s*none/i),
+    // section#keyboard{width:100vw} + a large spacebar
+    wideKeyboard: has(/section#keyboard\s*\{[^}]*width\s*:\s*100vw/i),
+    // section#filesystem{left:0;width:100vw}
+    filesystemFull: has(/section#filesystem\s*\{[^}]*width\s*:\s*100vw/i),
+    filesystemHidden: has(/section#filesystem\s*\{[^}]*display\s*:\s*none/i),
+    // section#main_shell{position:relative;left:29vh}
+    disrupted: has(/section#main_shell\s*\{[^}]*left\s*:\s*29vh/i),
+    // section#filesystem{left:55vw}
+    typeLeft: has(/section#filesystem\s*\{[^}]*left\s*:\s*55vw/i),
+    // cyborg-focus: keyboard shrunk to a corner widget
+    focusCompact: has(/section#keyboard\s*\{[^}]*bottom\s*:\s*3%/i),
+    raw,
+  };
+}
+
+function applyLayout(layout: ThemeLayout): void {
+  document.body.classList.remove(...LAYOUT_CLASSES);
+  if (layout.hideKeyboard) document.body.classList.add('layout-hide-keyboard');
+  if (layout.wideKeyboard) document.body.classList.add('layout-wide-keyboard');
+  if (layout.filesystemFull) document.body.classList.add('layout-fs-full');
+  if (layout.filesystemHidden) document.body.classList.add('layout-fs-hidden');
+  if (layout.disrupted) document.body.classList.add('layout-disrupted');
+  if (layout.typeLeft) document.body.classList.add('layout-type-left');
+  if (layout.focusCompact) document.body.classList.add('layout-focus');
+
+  // Keep the raw CSS too: a future alias could match, and it documents intent.
+  let style = document.querySelector<HTMLStyleElement>('style.theming');
+  if (!style) {
+    style = document.createElement('style');
+    style.className = 'theming';
+    document.head.append(style);
+  }
+  style.textContent = layout.raw;
 }
 
 const THEME_DIR = 'assets/themes';
@@ -111,6 +205,9 @@ export async function applyTheme(theme: Theme): Promise<TerminalTheme> {
   // inverted panel tints or the translucent-black panels read as mud.
   document.body.classList.toggle('theme-light', luminance(background) > 0.6);
 
+  const layout = layoutOf(theme);
+  applyLayout(layout);
+
   return {
     fontFamily: `"${theme.terminal.fontFamily}", monospace`,
     fontSize: theme.terminal.fontSize ?? 15,
@@ -121,6 +218,11 @@ export async function applyTheme(theme: Theme): Promise<TerminalTheme> {
       cursor: theme.terminal.cursor ?? `rgb(${theme.colors.r},${theme.colors.g},${theme.colors.b})`,
       cursorAccent: theme.terminal.cursorAccent ?? theme.colors.black ?? '#000000',
       selectionBackground: theme.terminal.selection ?? 'rgba(170,207,209,0.3)',
+    },
+    layout,
+    globe: {
+      base: theme.globe?.base ?? `rgb(${theme.colors.r},${theme.colors.g},${theme.colors.b})`,
+      marker: theme.globe?.marker ?? theme.globe?.pin ?? `rgb(${theme.colors.r},${theme.colors.g},${theme.colors.b})`,
     },
   };
 }

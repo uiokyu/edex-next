@@ -633,6 +633,93 @@ body.no-intro #boot {
   background: var(--accent-faint);
 }
 
+/* ---------------------------------------------------- theme layout variants
+   The shipped themes carry `injectCSS` that rearranges the original Electron
+   DOM: some hide the keyboard, some make the file manager full width, the
+   `disrupted` pair shifts the shell, `typeleft` swaps panel sides, cyborg-focus
+   shrinks the keyboard to a corner widget. Their selectors cannot match this
+   DOM, so theme.ts classifies the CSS and lands on these classes instead. */
+
+/* -notype / no keyboard */
+body.layout-hide-keyboard #keyboard-bar {
+  display: none;
+}
+
+block.layout-hide-keyboard {
+  display: none;
+}
+
+/* fulltype: keyboard takes the whole width, bigger keys */
+body.layout-wide-keyboard #keyboard-bar {
+  height: 150px;
+}
+
+body.layout-wide-keyboard #keyboard .kb-key {
+  font-size: 10px;
+}
+
+/* filesystem full width: it takes the right column and the terminal shrinks */
+body.layout-fs-full #grid {
+  grid-template-columns: minmax(180px, 15vw) minmax(0, 0.85fr) minmax(320px, 34vw);
+}
+
+body.layout-fs-full #net-panel,
+body.layout-fs-full #sockets-panel,
+body.layout-fs-full #globe-panel {
+  display: none;
+}
+
+/* filesystem hidden: terminal gets the room */
+body.layout-fs-hidden #fs-panel {
+  display: none;
+}
+
+body.layout-fs-hidden #grid {
+  grid-template-columns: minmax(198px, 18vw) minmax(0, 1fr) minmax(236px, 22vw);
+}
+
+/* disrupted: the original shifts the shell right by ~29vh and narrows it */
+body.layout-disrupted #grid {
+  grid-template-columns: minmax(150px, 12vw) minmax(0, 1fr) minmax(230px, 20vw);
+  padding-left: 6vw;
+}
+
+body.layout-disrupted #terminal-panel {
+  border-left: 1px solid var(--accent-dim);
+}
+
+/* typeleft: file manager and keyboard trade places */
+body.layout-type-left #grid {
+  grid-template-columns: minmax(0, 1fr) minmax(198px, 18vw) minmax(236px, 22vw);
+}
+
+body.layout-type-left #col-left {
+  order: 2;
+}
+
+body.layout-type-left #terminal-panel {
+  order: 1;
+}
+
+body.layout-type-left #col-right {
+  order: 3;
+}
+
+/* cyborg-focus: keyboard becomes a compact corner element */
+body.layout-focus #keyboard-bar {
+  height: 84px;
+  padding: 4px 8px;
+}
+
+body.layout-focus #keyboard .kb-key {
+  font-size: 7px;
+  min-height: 16px;
+}
+
+body.layout-focus #keyboard {
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+}
+
 /* --------------------------------------------------------------- sockets */
 
 .conn-row {

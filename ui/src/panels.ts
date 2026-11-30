@@ -137,9 +137,12 @@ function renderNetwork(snap: Snapshot): void {
 
   if (latency.length > 0) {
     const answered = latency.filter((report) => report.ms !== null);
-    const best = answered.length > 0 ? Math.min(...answered.map((r) => r.ms as number)) : null;
+    const fastest = answered.reduce<LatencyReport | null>(
+      (best, report) => (best === null || (report.ms ?? Infinity) < (best.ms ?? Infinity) ? report : best),
+      null,
+    );
     const loss = Math.round(((latency.length - answered.length) / latency.length) * 100);
-    kv(box, 'PING', best === null ? 'timeout' : `${best} ms`, best !== null);
+    kv(box, 'PING', fastest ? `${fastest.ms} ms · ${fastest.target}` : 'unreachable', fastest !== null);
     kv(box, 'LOSS', `${loss}%`, loss === 0);
   }
 

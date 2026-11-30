@@ -14,10 +14,15 @@ use std::time::{Duration, Instant};
 
 use edex_proto::{LatencyReport, NetLocation};
 
+// Targets have to be reachable from where the app actually runs. The anycast
+// resolvers (1.1.1.1 / 8.8.8.8) are blocked on many Chinese networks, which made
+// every probe time out on a perfectly healthy connection. These three answer
+// from mainland China and most of the world; DNS lookup time is included, so the
+// number is "time until a working connection", not raw RTT.
 const TARGETS: [(&str, &str, u16); 3] = [
-    ("cloudflare", "1.1.1.1", 443),
-    ("google", "8.8.8.8", 443),
-    ("quad9", "9.9.9.9", 443),
+    ("baidu", "www.baidu.com", 443),
+    ("tencent", "www.qq.com", 443),
+    ("netease", "www.163.com", 443),
 ];
 
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);

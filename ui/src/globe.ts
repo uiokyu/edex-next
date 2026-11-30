@@ -14,6 +14,7 @@ export class Globe {
   private points: Float32Array = new Float32Array(0);
   private pins: number[] = [];
   private marker: { lat: number; lon: number } | null = null;
+  private palette: { base: [number, number, number]; marker: [number, number, number] } | null = null;
   private radius = 700;
   private angle = 0;
   private raf = 0;
@@ -90,13 +91,23 @@ export class Globe {
     this.raf = 0;
   }
 
+  /// Theme-supplied colours: the `globe` block of the original themes.
+  setPalette(base: string, marker: string): void {
+    this.palette = { base: parseColor(base), marker: parseColor(marker) };
+  }
+
   private accent(): [number, number, number] {
+    if (this.palette) return this.palette.base;
     const style = getComputedStyle(document.documentElement);
     const read = (name: string, fallback: number) => {
       const value = Number(style.getPropertyValue(name));
       return Number.isFinite(value) && value > 0 ? value : fallback;
     };
     return [read('--color_r', 170), read('--color_g', 207), read('--color_b', 209)];
+  }
+
+  private markerColor(): [number, number, number] {
+    return this.palette ? this.palette.marker : this.accent();
   }
 
   private draw(): void {
@@ -177,21 +188,34 @@ export class Globe {
       const rx = x * cos + z * sin;
       const rz = -x * sin + z * cos;
       if (rz > 0) {
+        const [mr, mg, mb] = this.markerColor();
         const perspective = camera / (camera - rz);
         const px = cx + rx * perspective * scale;
         const py = cy - y * perspective * scale;
         const radius = 3.2 * this.dpr;
 
-        ctx.strokeStyle = `rgba(${r},${g},${b},0.35)`;
+        ctx.strokeStyle = `rgba(${mr},${mg},${mb},0.35)`;
         ctx.beginPath();
         ctx.arc(px, py, radius * 3.4, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = `rgba(${r},${g},${b},1)`;
+        ctx.fillStyle = `rgba(${mr},${mg},${mb},1)`;
         ctx.beginPath();
         ctx.arc(px, py, radius, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
+}
+
+/** Accepts hex or rgb() colours; falls back to the CSS accent. */
+function parseColor(value: string): [number, number, number] {
+  const hex = value.trim().match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const rgb = value.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  return [170, 207, 209];
 }

@@ -43,6 +43,7 @@ let themeId = 'tron';
 let tabs: TerminalTabs;
 let filePanel: FilePanel;
 let globe: Globe | null = null;
+let themeGlobe: { base: string; marker: string } | null = null;
 
 // ---------------------------------------------------------------- base64 glue
 
@@ -206,6 +207,8 @@ async function applyThemeById(id: string): Promise<void> {
   if (tabs) {
     tabs.applyTheme(terminalTheme);
   }
+  themeGlobe = terminalTheme.globe;
+  globe?.setPalette(terminalTheme.globe.base, terminalTheme.globe.marker);
   filePanel?.refresh();
   globe?.resize();
 }
@@ -424,7 +427,10 @@ function bindShortcuts(): void {
 
 async function main(): Promise<void> {
   settings = await api.settings();
-  themeId = settings?.theme ?? new URLSearchParams(location.search).get('theme') ?? 'tron';
+  // An explicit ?theme= wins so a theme (and its layout) can be previewed or
+  // screenshotted without touching the stored settings.
+  themeId =
+    new URLSearchParams(location.search).get('theme') ?? settings?.theme ?? 'tron';
 
   let terminalTheme: TerminalTheme;
   try {
@@ -434,6 +440,7 @@ async function main(): Promise<void> {
     themeId = 'tron';
     terminalTheme = await applyTheme(await loadTheme('tron'));
   }
+  themeGlobe = terminalTheme.globe;
   audio.setEnabled(settings?.audio ?? true);
 
   startClock();
@@ -462,7 +469,9 @@ async function main(): Promise<void> {
   window.setInterval(() => void pollNetInfo(), 60_000);
   window.addEventListener('resize', () => globe?.resize());
   bindShortcuts();
-  void initGlobe();
+  void initGlobe().then(() => {
+    if (globe && themeGlobe) globe.setPalette(themeGlobe.base, themeGlobe.marker);
+  });
   void pollLocation();
   window.setInterval(() => void pollLocation(), 30 * 60_000);
 
