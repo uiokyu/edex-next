@@ -35,6 +35,38 @@ export interface NetSnapshot {
   tx_rate: number;
   total_rx: number;
   total_tx: number;
+  ips: string[];
+}
+
+export interface ConnEntry {
+  proto: string;
+  local: string;
+  remote: string;
+  state: string;
+  pid: number;
+}
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  modified_ms: number | null;
+  ext: string;
+}
+
+export interface DriveInfo {
+  name: string;
+  mount: string;
+  total: number;
+  available: number;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  entries: FsEntry[];
+  drives: DriveInfo[];
 }
 
 export interface ProcSnapshot {

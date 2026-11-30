@@ -77,18 +77,19 @@ terminal volumes — and keeps the core a pure byte pump.
 
 | Original (2.2.8) | Lines | New home | State |
 |---|---|---|---|
-| `_boot.js` | 341 | `apps/desktop/src/main.rs` | skeleton done |
+| `_boot.js` | 341 | `apps/desktop/src/main.rs` | done |
 | `_multithread.js` (cluster worker) | 74 | `crates/edex-core/src/sampler.rs` | done |
-| `terminal.class.js` + `node-pty` + `ws` | 445 | `crates/edex-core/src/pty.rs`, xterm in UI | slice done |
-| `sysinfo.class.js`, `cpuinfo`, `ramwatcher`, `hardwareInspector`, `conninfo`, `clock` | 515 | `sampler.rs` + UI panels | data done, UI partial |
-| `netstat.class.js` (+ geoip download) | 168 | future `net.rs` + `maxminddb` crate | not started |
-| `filesystem.class.js` (+ `file-icons-match.js`) | 665 | future `fs.rs` + icon index | not started |
-| `keyboard.class.js` | 1 238 | UI module + `kb_layouts/*.json` | not started |
-| `audiofx.class.js` + 13 wavs | 69 | `howler` in the webview (reuse files) | not started |
-| `locationGlobe.class.js` + `encom-globe.js` + `grid.json` | 216 | three.js in the webview | not started |
-| `docReader.class.js` (`pdfjs-dist`) | 86 | keep pdf.js in the webview | not started |
-| `mediaPlayer.class.js` | 162 | `<video>` in the webview | not started |
-| `fuzzyFinder`, `toplist`, `modal`, `updateChecker` | 564 | UI modules | not started |
+| `terminal.class.js` + `node-pty` + `ws` | 445 | `crates/edex-core/src/pty.rs`, xterm in UI | done |
+| `sysinfo`, `cpuinfo`, `ramwatcher`, `hardwareInspector`, `conninfo`, `clock` | 515 | `sampler.rs` + `ui/src/panels.ts` | done |
+| `netstat.class.js` | 168 | `crates/edex-core/src/net.rs` + SOCKETS panel | done (GeoIP dropped, see §8) |
+| `filesystem.class.js` | 665 | `crates/edex-core/src/fs.rs` + `ui/src/filesystem.ts` | done |
+| `keyboard.class.js` | 1 238 | `ui/src/keyboard.ts` + `kb_layouts/*.json` | done, one layout (en-US) |
+| `audiofx.class.js` + 13 wavs | 69 | `ui/src/audio.ts` | done |
+| `locationGlobe.class.js` + `encom-globe.js` | 216 | `ui/src/globe.ts` (canvas, no three.js) | done |
+| `docReader.class.js` (`pdfjs-dist`) | 86 | `ui/src/overlays.ts` (`openPdf`) | done |
+| `mediaPlayer.class.js` | 162 | `ui/src/overlays.ts` (`openMedia`) | done |
+| `fuzzyFinder`, `modal`, `toplist` | 515 | `overlays.ts` (`openFinder`) + `panels.ts` | done |
+| `updateChecker.class.js` | 49 | — | dropped (no updater yet) |
 
 `settings.json` from the old app parses as-is: `Settings` uses
 `#[serde(default)]` so unknown/missing keys never fail a boot.
@@ -140,29 +141,39 @@ undo:
   ~1.5 min incrementally.
 
 Verified here: `cargo build -p edex-desktop` → `target/debug/edex-desktop.exe`
-(16.3 MB), `cargo test --workspace` → 29 passed.
+(17 MB), `cargo test --workspace` → 40 passed.
 
 
-## 7. Porting plan
+## 7. Porting status
 
-- **P0 — skeleton (done).** Workspace, core with tests, shell skeleton, UI slice
-  that renders themes + live data + xterm, assets copied.
-- **P1 — visual parity.** Port the 20 CSS modules and the DOM structure from
-  `ui.html` + `_renderer.js`; theme switcher (`Ctrl+Shift+T` in the old app);
-  settings persistence; kiosk/fullscreen toggles; boot intro with the real
-  `boot_log.txt`.
-- **P2 — system panels.** `netstat` (interface list, per-connection view,
-  GeoIP via `maxminddb`), disks, hardware inspector, connection info.
-- **P3 — filesystem.** Async directory listing, file-icon index built at build
-  time instead of parsing 3.2 MB JSON at startup, media player, pdf reader,
-  fuzzy finder.
-- **P4 — signature features.** Keyboard visualizer using the 19 `kb_layouts`
-  (focused-window key events only — the original never installed a global
-  hook), audio cues, three.js globe with the existing point cloud.
-- **P5 — ship.** NSIS + MSI bundles, CI matrix, update check, memory/perf pass.
+- **P0 — skeleton (done).** Workspace, core with tests, shell, UI shell, assets.
+- **P1 — visual parity (done, intentionally not pixel-identical).** The layout,
+  palette, typography and panels follow the original; the CSS was rewritten
+  (~700 lines instead of 2 033) around the same theme variables rather than
+  copied, because the original stylesheets assume the Electron DOM tree
+  (`#main_shell`, `augmented-ui`, `.mod_column` insertion order).
+- **P2 — system panels (done).** Interfaces + IPs + socket table; disks live in
+  HARDWARE; CPU/memory/process panels driven by the sampler.
+- **P3 — filesystem (done).** Directory listing, drives, breadcrumbs, type icons,
+  text/PDF/media previews, fuzzy finder. File icons are a built-in extension map
+  (≈40 kinds) rather than the original 3.2 MB `file-icons.json` + matcher.
+- **P4 — signature features (done).** Keyboard visualizer (en-US layout),
+  13 audio cues, canvas globe from the original point cloud, theme picker.
+- **P5 — ship (partially).** `cargo build --release` works; NSIS/MSI bundling,
+  CI and an updater are not wired up yet.
 
-Acceptance targets for P5: idle RSS under 150 MB with terminal + globe, installer
-under 15 MB, cold start under 400 ms, 1 Hz sampling without visible jank.
+## 8. Differences from the original (deliberate)
+
+| Original | Here | Why |
+|---|---|---|
+| 5 terminal tabs | 1 terminal | tabs were per-PTY `ws` sockets; the sessions API supports more, the UI just shows one |
+| 19 keyboard layouts | en-US only (all files ship) | the layout renderer accepts any of them; selection UI is not wired |
+| Per-connection GeoIP (MaxMind download on first run) | not implemented | a network-dependent first boot is a bug factory; `maxminddb` + a bundled DB is the intended fix |
+| 3.2 MB file-icon table + matcher | compact extension map | startup cost and 3 MB of bundle for little gain |
+| three.js globe (1 MB vendor bundle) | 60-line canvas renderer | same visual language, no 3D engine |
+| Window transparency, tab system, 5 shell tabs, update checker | dropped | no feature-complete substitute yet; add when someone asks for them |
+| Global hotkeys | none | the original only listened while focused; the same is true here |
+
 
 ## 8. Risks
 

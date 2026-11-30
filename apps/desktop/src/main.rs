@@ -9,7 +9,7 @@
 use std::sync::Mutex;
 
 use edex_core::{paths, Core, Settings};
-use edex_proto::{CoreCommand, NoticeLevel, Snapshot};
+use edex_proto::{ConnEntry, CoreCommand, DirListing, NoticeLevel, Snapshot};
 use tauri::{Emitter, Manager, State};
 
 pub struct AppState {
@@ -51,6 +51,37 @@ fn core_info() -> serde_json::Value {
         "proto": edex_proto::PROTO_VERSION,
         "dataDir": paths::data_dir().display().to_string(),
     })
+}
+
+/// One directory for the file panel. `path: null` means the home directory.
+#[tauri::command]
+fn fs_list(state: State<'_, AppState>, path: Option<String>) -> Result<DirListing, String> {
+    let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
+    core.list_dir(path.as_deref()).map_err(|err| err.to_string())
+}
+
+/// Head of a text file for the preview overlay.
+#[tauri::command]
+fn fs_read(path: String, max_bytes: Option<usize>) -> Result<String, String> {
+    edex_core::fs::read_text(std::path::Path::new(&path), max_bytes.unwrap_or(96 * 1024))
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    edex_core::fs::open_external(std::path::Path::new(&path)).map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn net_connections(state: State<'_, AppState>, limit: Option<usize>) -> Result<Vec<ConnEntry>, String> {
+    let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
+    Ok(core.connections(limit.unwrap_or(48)))
+}
+
+#[tauri::command]
+fn home_dir(state: State<'_, AppState>) -> Result<String, String> {
+    let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
+    Ok(core.home_dir())
 }
 
 fn main() {
@@ -106,7 +137,12 @@ fn main() {
             settings,
             dispatch,
             save_settings,
-            core_info
+            core_info,
+            fs_list,
+            fs_read,
+            open_path,
+            net_connections,
+            home_dir
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the eDEX shell");

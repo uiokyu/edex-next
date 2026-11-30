@@ -211,6 +211,11 @@ fn build(
             tx_rate,
             total_rx,
             total_tx,
+            ips: data
+                .ip_networks()
+                .iter()
+                .map(|net| format!("{}/{}", net.addr, net.prefix))
+                .collect(),
         });
     }
     net_list.sort_by(|a, b| b.rx_rate.cmp(&a.rx_rate));

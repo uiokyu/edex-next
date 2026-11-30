@@ -1,9 +1,7 @@
-/* eDEX shell styling.
+﻿/* eDEX shell styling.
  *
- * Deliberately driven by the original theme variables (--color_r/g/b,
- * --font_main, ...) so the 21 shipped theme JSONs keep working verbatim.
- * Everything here is a thin slice of the old 2033-line CSS suite; the porting
- * plan keeps the module stylesheets as the reference for each panel.
+ * Driven by the original theme variables (--color_r/g/b, --font_main, ...) so
+ * the 21 shipped theme JSONs keep working verbatim.
  */
 
 :root {
@@ -19,7 +17,7 @@
   --accent: rgb(var(--color_r), var(--color_g), var(--color_b));
   --accent-dim: rgba(var(--color_r), var(--color_g), var(--color_b), 0.35);
   --accent-faint: rgba(var(--color_r), var(--color_g), var(--color_b), 0.12);
-  --gap: 10px;
+  --gap: 9px;
 }
 
 * {
@@ -39,7 +37,6 @@ body {
 }
 
 body::after {
-  /* CRT scanlines: cosmetic, non-interactive, and cheap. */
   content: '';
   position: fixed;
   inset: 0;
@@ -93,7 +90,7 @@ body.no-intro #boot {
 
 #shell {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100vh;
   padding: var(--gap) calc(var(--gap) + 2px);
   gap: var(--gap);
@@ -103,18 +100,18 @@ body.no-intro #boot {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding-bottom: 6px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--accent-faint);
 }
 
 .brand {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
 }
 
 .logo {
-  font-size: 19px;
+  font-size: 18px;
   letter-spacing: 0.34em;
   text-transform: uppercase;
   text-shadow: 0 0 16px var(--accent-dim);
@@ -122,11 +119,17 @@ body.no-intro #boot {
 
 .tag {
   font-family: var(--font_mono);
-  font-size: 9.5px;
-  letter-spacing: 0.18em;
+  font-size: 9px;
+  letter-spacing: 0.16em;
   padding: 2px 6px;
   border: 1px solid var(--accent-faint);
   opacity: 0.55;
+  white-space: nowrap;
+}
+
+.tag.dim {
+  border-color: transparent;
+  opacity: 0.35;
 }
 
 .tag.live {
@@ -158,7 +161,7 @@ body.no-intro #boot {
 
 #grid {
   display: grid;
-  grid-template-columns: minmax(210px, 19vw) minmax(0, 1fr) minmax(230px, 21vw);
+  grid-template-columns: minmax(198px, 18vw) minmax(0, 1fr) minmax(236px, 22vw);
   gap: var(--gap);
   min-height: 0;
 }
@@ -177,20 +180,20 @@ body.no-intro #boot {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 8px 10px 10px;
+  overflow: hidden;
+  padding: 6px 8px 7px;
   border: 1px solid var(--accent-faint);
   background:
     linear-gradient(180deg, var(--accent-faint), transparent 42%),
     rgba(0, 0, 0, 0.22);
 }
 
-/* Cut-corner brackets, the augmented-ui look without the dependency. */
 .panel::before,
 .panel::after {
   content: '';
   position: absolute;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border: 1px solid var(--accent-dim);
   pointer-events: none;
 }
@@ -214,26 +217,29 @@ body.no-intro #boot {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 8px;
-  font-size: 10px;
+  margin: 0 0 5px;
+  font-size: 9px;
   font-weight: 500;
   letter-spacing: 0.24em;
   text-transform: uppercase;
   opacity: 0.72;
+  white-space: nowrap;
 }
 
 .panel h2 .hint {
   font-family: var(--font_mono);
-  font-size: 9px;
-  letter-spacing: 0.06em;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
   text-transform: none;
-  opacity: 0.6;
+  opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .panel .body {
   font-family: var(--font_mono);
-  font-size: 11.5px;
-  line-height: 1.55;
+  font-size: 11px;
+  line-height: 1.5;
   min-height: 0;
   overflow: hidden;
 }
@@ -249,17 +255,20 @@ body.no-intro #boot {
   flex-direction: column;
 }
 
+/* ------------------------------------------------------- key/value rows */
+
 .kv {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
-  padding: 1px 0;
+  gap: 8px;
+  padding: 0.5px 0;
 }
 
 .kv .k {
   opacity: 0.5;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .kv .v {
@@ -268,6 +277,7 @@ body.no-intro #boot {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
 }
 
 .kv .v.strong {
@@ -275,14 +285,15 @@ body.no-intro #boot {
   text-shadow: 0 0 10px var(--accent-dim);
 }
 
-/* ----------------------------------------------------------------- meters */
+/* ---------------------------------------------------------------- meters */
 
 .meter {
   position: relative;
-  height: 5px;
-  margin: 5px 0;
+  height: 4px;
+  margin: 4px 0 3px;
   background: var(--accent-faint);
   overflow: hidden;
+  flex: 0 0 auto;
 }
 
 .meter > span {
@@ -296,24 +307,26 @@ body.no-intro #boot {
 /* -------------------------------------------------------------------- cpu */
 
 .readout {
-  font-size: 32px;
+  font-size: 30px;
   line-height: 1.05;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 18px var(--accent-dim);
+  flex: 0 0 auto;
 }
 
 .readout-sub {
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.12em;
   opacity: 0.5;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+  flex: 0 0 auto;
 }
 
 .cores {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 12px;
+  gap: 6px 12px;
   overflow: hidden;
   flex: 1 1 auto;
   align-content: center;
@@ -322,10 +335,10 @@ body.no-intro #boot {
 
 .core {
   display: grid;
-  grid-template-columns: 18px 1fr;
+  grid-template-columns: 16px 1fr;
   align-items: center;
-  gap: 6px;
-  font-size: 9px;
+  gap: 5px;
+  font-size: 8.5px;
   opacity: 0.85;
 }
 
@@ -336,16 +349,16 @@ body.no-intro #boot {
 
 .core .meter {
   margin: 0;
-  height: 4px;
+  height: 3px;
 }
 
 /* -------------------------------------------------------------- processes */
 
 .proc-row {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 42px 62px;
-  gap: 6px;
-  padding: 1px 0;
+  grid-template-columns: 40px minmax(0, 1fr) 34px 52px;
+  gap: 5px;
+  padding: 0.5px 0;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -357,11 +370,11 @@ body.no-intro #boot {
 
 .proc-head {
   opacity: 0.42;
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
   border-bottom: 1px solid var(--accent-faint);
-  padding-bottom: 3px;
-  margin-bottom: 3px;
+  padding-bottom: 2px;
+  margin-bottom: 2px;
 }
 
 .proc-name {
@@ -374,19 +387,18 @@ body.no-intro #boot {
 
 .terminal {
   padding: 0;
-  overflow: hidden;
 }
 
 .terminal h2 {
   margin: 0;
-  padding: 8px 10px 6px;
+  padding: 6px 8px 5px;
   border-bottom: 1px solid var(--accent-faint);
 }
 
 #term {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 6px 8px 8px;
+  padding: 5px 7px 6px;
 }
 
 #term .xterm {
@@ -398,9 +410,412 @@ body.no-intro #boot {
   scrollbar-width: thin;
 }
 
+/* ------------------------------------------------------------ filesystem */
+
+#fs-panel .body {
+  gap: 4px;
+}
+
+.fs-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.fs-up,
+.chip {
+  font-family: var(--font_mono);
+  font-size: 9px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--accent-faint);
+  padding: 1px 5px;
+  cursor: pointer;
+  letter-spacing: 0.06em;
+}
+
+.fs-up:hover,
+.chip:hover {
+  background: var(--accent-faint);
+}
+
+.fs-up:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.fs-path {
+  font-family: var(--font_mono);
+  font-size: 9px;
+  opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.fs-drives {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.fs-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  margin: 2px -2px 0;
+  padding-right: 2px;
+}
+
+.fs-row {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+  padding: 1px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font_mono);
+  font-size: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fs-row:hover {
+  background: var(--accent-faint);
+}
+
+.fs-icon {
+  opacity: 0.65;
+  font-size: 9px;
+}
+
+.fs-row.is-dir .fs-icon {
+  opacity: 1;
+}
+
+.icon-code { color: rgb(140, 200, 255); }
+.icon-image { color: rgb(190, 160, 255); }
+.icon-audio { color: rgb(255, 190, 120); }
+.icon-video { color: rgb(255, 140, 160); }
+.icon-pdf { color: rgb(255, 120, 120); }
+.icon-archive { color: rgb(230, 210, 130); }
+.icon-exec { color: rgb(150, 230, 180); }
+
+.fs-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-size {
+  opacity: 0.4;
+  font-size: 9px;
+}
+
+.fs-empty {
+  font-family: var(--font_mono);
+  font-size: 10px;
+  opacity: 0.45;
+  padding: 4px 2px;
+}
+
+/* --------------------------------------------------------------- sockets */
+
+.conn-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1.1fr) minmax(0, 1.1fr) 44px 30px;
+  gap: 4px;
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 0.5px 0;
+}
+
+.conn-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conn-head {
+  opacity: 0.42;
+  letter-spacing: 0.06em;
+  border-bottom: 1px solid var(--accent-faint);
+  padding-bottom: 2px;
+  margin-bottom: 2px;
+}
+
+.conn-empty {
+  font-size: 9.5px;
+  opacity: 0.4;
+}
+
+/* ----------------------------------------------------------------- globe */
+
+#globe-panel {
+  flex: 0 0 148px;
+}
+
+#globe-panel .body {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+#globe {
+  width: 100%;
+  height: 112px;
+  display: block;
+}
+
+/* -------------------------------------------------------------- keyboard */
+
+#keyboard-bar {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--accent-faint);
+  padding-top: 4px;
+}
+
+#keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 104px;
+}
+
+.kb-row {
+  display: flex;
+  gap: 2px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.kb-key {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--accent-faint);
+  background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.04);
+  color: var(--accent);
+  font-family: var(--font_mono);
+  font-size: 8.5px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.kb-key:hover {
+  background: var(--accent-faint);
+}
+
+.kb-key.pressed,
+.kb-key:active {
+  background: var(--accent-dim);
+  color: var(--color_light_black);
+  box-shadow: 0 0 12px var(--accent-dim);
+}
+
+/* -------------------------------------------------------------- overlays */
+
+#overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+#overlay-root:empty {
+  display: none;
+}
+
+.overlay {
+  display: flex;
+  flex-direction: column;
+  width: min(92vw, 1100px);
+  max-height: 86vh;
+  border: 1px solid var(--accent-dim);
+  background: var(--color_light_black);
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.6), 0 0 24px var(--accent-faint) inset;
+  opacity: 0;
+  transform: translateY(6px) scale(0.995);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.overlay.open {
+  opacity: 1;
+  transform: none;
+}
+
+.overlay header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--accent-faint);
+}
+
+.overlay h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overlay-close {
+  background: transparent;
+  border: 1px solid var(--accent-faint);
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  width: 24px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.overlay-close:hover {
+  background: var(--accent-faint);
+}
+
+.overlay-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 12px;
+}
+
+.overlay-note {
+  font-family: var(--font_mono);
+  font-size: 9.5px;
+  opacity: 0.5;
+  margin: 6px 0;
+  word-break: break-all;
+}
+
+.overlay-media .media-player {
+  width: 100%;
+  max-height: 66vh;
+  background: #000;
+}
+
+.overlay-text .text-preview {
+  margin: 0;
+  font-family: var(--font_mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.overlay-pdf .pdf-page {
+  display: block;
+  margin: 0 auto 10px;
+  max-width: 100%;
+  height: auto;
+  box-shadow: 0 0 22px rgba(0, 0, 0, 0.5);
+}
+
+/* finder */
+
+.finder-input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--accent-dim);
+  background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.05);
+  color: var(--accent);
+  font-family: var(--font_mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.finder-input::placeholder {
+  opacity: 0.4;
+}
+
+.finder-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.finder-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font_mono);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.finder-row.active,
+.finder-row:hover {
+  border-color: var(--accent-dim);
+  background: var(--accent-faint);
+}
+
+.finder-meta {
+  opacity: 0.4;
+  font-size: 9px;
+}
+
+/* themes */
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.theme-chip {
+  padding: 7px 9px;
+  border: 1px solid var(--accent-faint);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font_mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-chip:hover {
+  background: var(--accent-faint);
+}
+
+.theme-chip.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent-faint) inset;
+}
+
+/* ------------------------------------------------------------- scrollbars */
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -447,3 +862,12 @@ body.theme-light #topbar {
 body.theme-light .logo {
   text-shadow: none;
 }
+
+body.theme-light .kb-key {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+body.theme-light .overlay {
+  background: #f3f3f3;
+}
+

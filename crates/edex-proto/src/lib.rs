@@ -68,6 +68,46 @@ pub struct NetSnapshot {
     pub tx_rate: u64,
     pub total_rx: u64,
     pub total_tx: u64,
+    /// `addr/prefix` strings, loopback and link-local included.
+    pub ips: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConnEntry {
+    pub proto: String,
+    pub local: String,
+    pub remote: String,
+    pub state: String,
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FsEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    /// Unix milliseconds; `None` when the platform cannot tell.
+    pub modified_ms: Option<u64>,
+    /// Lower-case extension without the dot, empty for directories.
+    pub ext: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DriveInfo {
+    pub name: String,
+    pub mount: String,
+    pub total: u64,
+    pub available: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DirListing {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<FsEntry>,
+    /// Mount points, so the UI can offer a drive bar without a second call.
+    pub drives: Vec<DriveInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -172,6 +212,7 @@ mod tests {
                 tx_rate: 512,
                 total_rx: 4096,
                 total_tx: 2048,
+                ips: vec!["192.168.1.10/24".into()],
             }],
             procs: vec![ProcSnapshot {
                 pid: 7,

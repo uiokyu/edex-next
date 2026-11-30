@@ -15,6 +15,7 @@
         <div class="brand">
           <span class="logo">eDEX</span>
           <span class="tag" id="core-tag">CORE OFFLINE</span>
+          <span class="tag dim" id="fs-shortcut">ctrl+p find</span>
         </div>
         <div class="status">
           <span id="host">--</span>
@@ -26,18 +27,30 @@
       </header>
 
       <main id="grid">
-        <aside class="col">
+        <aside class="col" id="col-left">
           <section class="panel">
             <h2>SYSTEM</h2>
             <div class="body" id="sys"></div>
           </section>
+
+          <section class="panel">
+            <h2>HARDWARE</h2>
+            <div class="body" id="hw"></div>
+          </section>
+
           <section class="panel grow">
-            <h2>CPU</h2>
+            <h2>CPU <span class="hint" id="cpu-hint"></span></h2>
             <div class="body" id="cpu"></div>
           </section>
+
           <section class="panel">
-            <h2>NETWORK</h2>
-            <div class="body" id="net"></div>
+            <h2>MEMORY</h2>
+            <div class="body" id="mem"></div>
+          </section>
+
+          <section class="panel grow">
+            <h2>PROCESSES</h2>
+            <div class="body" id="proc"></div>
           </section>
         </aside>
 
@@ -49,18 +62,37 @@
           <div id="term"></div>
         </section>
 
-        <aside class="col">
-          <section class="panel">
-            <h2>MEMORY</h2>
-            <div class="body" id="mem"></div>
+        <aside class="col" id="col-right">
+          <section class="panel grow" id="fs-panel">
+            <h2>FILES</h2>
+            <div class="body" id="fs"></div>
           </section>
-          <section class="panel grow">
-            <h2>PROCESSES</h2>
-            <div class="body" id="proc"></div>
+
+          <section class="panel">
+            <h2>NETWORK <span class="hint" id="net-hint"></span></h2>
+            <div class="body" id="net"></div>
+          </section>
+
+          <section class="panel" id="sockets-panel">
+            <h2>SOCKETS</h2>
+            <div class="body" id="conns"></div>
+          </section>
+
+          <section class="panel" id="globe-panel">
+            <h2>GLOBE <span class="hint">live</span></h2>
+            <div class="body">
+              <canvas id="globe"></canvas>
+            </div>
           </section>
         </aside>
       </main>
+
+      <footer id="keyboard-bar">
+        <div id="keyboard"></div>
+      </footer>
     </div>
+
+    <div id="overlay-root"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

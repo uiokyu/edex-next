@@ -2,9 +2,10 @@
 
 A ground-up rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui) 2.2.8 with a
 **Rust kernel** and a **Tauri 2 / WebView2 shell**, keeping the original art
-assets (themes, fonts, sounds, terminal look) instead of re-drawing them.
+assets (themes, fonts, sounds, keyboard layouts, globe point cloud) instead of
+re-drawing them.
 
-The old app is Electron 12 + 762 npm packages + a `node-pty` native module that
+The old app was Electron 12 + 762 npm packages + a `node-pty` native module that
 needed `electron-rebuild` to exist. None of that survives here: the domain logic
 is a plain Rust library with no windowing dependency, and the UI is a static
 bundle.
@@ -12,31 +13,36 @@ bundle.
 ```
 edex-next/
 ├── crates/edex-proto/     # wire types shared by core and any frontend
-├── crates/edex-core/      # sampler, PTY manager, settings, shell env  (no Tauri!)
+├── crates/edex-core/      # sampler, PTY, filesystem, sockets, settings  (no Tauri!)
 ├── apps/desktop/          # thin Tauri shell: window + invoke + event bridge
 ├── ui/                    # Vite + TypeScript + xterm.js front end
 ├── vendor/infer/          # one-line patch, see docs/ARCHITECTURE.md
-└── docs/ARCHITECTURE.md   # design, module mapping, porting plan
+└── docs/ARCHITECTURE.md   # design, module mapping, toolchain notes
 ```
 
-## Status
+## What works
 
 | Piece | State |
 |---|---|
-| `edex-proto` (snapshot / event / command types) | working, unit-tested |
-| `edex-core` sampler (CPU, mem, disks, net, processes, uptime) | working, tested |
-| `edex-core` PTY manager (ConPTY, resize, write, reaping) | working, tested |
-| Settings load/save with old-file compatibility | working, tested |
-| Login-shell environment capture (`shell-env` replacement) | working, tested |
-| Tauri shell (window, commands, event bridge) | **builds** — `cargo build -p edex-desktop` (16.3 MB dev binary) |
-| UI shell (themes, live dashboard, xterm terminal, browser demo) | builds (`tsc` + `vite`); headless screenshots in `docs/` |
+| Sampler: CPU (per-core), memory, swap, disks, interfaces + IPs, processes, uptime | working, tested |
+| PTY terminal (ConPTY, resize, write, reap) wired to xterm.js | working, tested against a real shell |
+| File manager: home/drives, directory listing, breadcrumbs, type icons | working |
+| Socket table (`netstat` parse, listening first) | working, parser tested |
+| On-screen keyboard from the original `kb_layouts` JSON | working (en-US), highlights real key presses |
+| Dot globe from the original `grid.json` point cloud | working, canvas renderer |
+| PDF reader (PDF.js), media player, text preview | working, via the asset protocol |
+| Fuzzy finder (`Ctrl+P`), theme picker (`Ctrl+Shift+T`), 21 themes | working |
+| Audio cues (13 original wav files) | working |
+| Settings persisted to `%APPDATA%\edex\settings.json` | working, tested |
 
-29 tests across the workspace, all green (`cargo test --workspace`).
+**40 Rust tests** across the workspace, all green (`cargo test --workspace`).
+`cargo build -p edex-desktop` produces a 17 MB dev binary; the UI builds with
+`tsc --noEmit && vite build` (≈650 KB JS, 16 KB CSS, PDF.js worker in a separate
+chunk).
 
 One workaround is baked into the tree: the Rust toolchain installed here (1.100.0)
 ICEs on `infer` 0.22, so that crate is vendored with a one-line change. Details and
 removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
 
 ## Quick start
 
@@ -60,28 +66,30 @@ Prerequisites: Rust 1.85+, Node 20+, WebView2 runtime (preinstalled on Windows
 10 1803+ / Windows 11).
 
 The window is borderless and starts fullscreen (`forceFullscreen` in
-`%APPDATA%\edex\settings.json`); `Alt+F4` closes it. The `?theme=<id>` query
-parameter previews any of the 21 themes in browser mode.
+`%APPDATA%\edex\settings.json`); `Alt+F4` closes it.
+
+## Keys
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+P` | fuzzy-find in the current directory |
+| `Ctrl+Shift+T` | theme picker (21 themes, applies live) |
+| `Ctrl+Shift+K` | clear the terminal |
+| `Ctrl+L` | jump the file panel to home |
+| `Esc` | close an overlay |
+| click / double-click a file | preview (text, PDF, media) / open with the OS |
 
 ## Screenshots
 
-Headless renders of the current slice (demo data, real themes and fonts):
+Browser build with demo data; real themes, fonts and globe data.
 
 ![tron theme](docs/ui-preview.png)
 
+![theme picker](docs/ui-preview-themes.png)
+
+![fuzzy finder](docs/ui-preview-finder.png)
+
 ![interstellar theme](docs/ui-preview-interstellar.png)
-
-
-## Design in one paragraph
-
-`edex-core` owns everything that touches the machine — a 1 Hz sampler thread, one
-reader thread + one reaper thread per PTY, settings on disk — and publishes
-`CoreEvent`s on a fan-out bus. `edex-proto` defines those events plus the
-`CoreCommand` set. The Tauri shell is allowed to be dumb: it holds the core,
-forwards events to the webview as `edex://event`, and maps `dispatch(command)`
-onto `Core::dispatch`. Because the core has no Tauri, windowing or async-runtime
-dependency, it can also be compiled into a headless `edexd` later — that is the
-"kernel" half of the promise.
 
 ## License
 

@@ -12,6 +12,8 @@
 pub mod bus;
 pub mod config;
 pub mod error;
+pub mod fs;
+pub mod net;
 pub mod paths;
 pub mod pty;
 pub mod sampler;
@@ -28,7 +30,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use crossbeam_channel::Receiver;
-use edex_proto::{CoreCommand, CoreEvent, NoticeLevel, Snapshot};
+use edex_proto::{ConnEntry, CoreCommand, CoreEvent, DirListing, NoticeLevel, Snapshot};
 
 /// Owns every background component and is what the shell holds in its app state.
 pub struct Core {
@@ -73,6 +75,20 @@ impl Core {
 
     pub fn pty(&self) -> &PtyManager {
         &self.pty
+    }
+
+    /// One directory for the file manager. `None` means "the home directory".
+    pub fn list_dir(&self, path: Option<&str>) -> Result<DirListing> {
+        fs::list(&fs::resolve(path))
+    }
+
+    pub fn home_dir(&self) -> String {
+        fs::home_dir().display().to_string()
+    }
+
+    /// Socket table for the network panel, already sorted and capped.
+    pub fn connections(&self, limit: usize) -> Vec<ConnEntry> {
+        net::connections(limit)
     }
 
     /// Pushes a user-facing message; also used as the boot log transport.
@@ -197,5 +213,24 @@ mod tests {
             })
             .unwrap_err();
         assert!(matches!(err, CoreError::BadPayload(_)));
+    }
+
+    #[test]
+    fn file_manager_starts_at_home_and_can_jump() {
+        let core = Core::start(Settings::default()).expect("core starts");
+        let listing = core.list_dir(None).expect("home lists");
+        assert_eq!(listing.path, core.home_dir());
+
+        let here = core
+            .list_dir(Some(env!("CARGO_MANIFEST_DIR")))
+            .expect("crate dir lists");
+        assert!(here.entries.iter().any(|e| e.name == "Cargo.toml"));
+        assert!(!here.drives.is_empty(), "at least one drive should exist");
+    }
+
+    #[test]
+    fn connection_cap_is_respected() {
+        let core = Core::start(Settings::default()).expect("core starts");
+        assert!(core.connections(3).len() <= 3);
     }
 }
