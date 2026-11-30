@@ -52,12 +52,23 @@ impl Settings {
 
     /// Missing or unreadable file falls back to defaults instead of failing the
     /// boot: a shell app that refuses to start because of a bad config is worse
-    /// than one that starts clean.
+    /// than one that starts clean. A missing file is also written back, so the
+    /// first run leaves something to edit.
     pub fn load_or_default(path: &Path) -> Self {
-        Self::load(path).unwrap_or_else(|err| {
-            tracing::warn!(?err, path = %path.display(), "using default settings");
-            Self::default()
-        })
+        match Self::load(path) {
+            Ok(settings) => settings,
+            Err(err) => {
+                if !path.exists() {
+                    let defaults = Self::default();
+                    if let Err(save_err) = defaults.save(path) {
+                        tracing::debug!(?save_err, "could not persist default settings");
+                    }
+                    return defaults;
+                }
+                tracing::warn!(?err, path = %path.display(), "using default settings");
+                Self::default()
+            }
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {

@@ -19,11 +19,12 @@ use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use futures_util::{SinkExt, StreamExt};
+use include_dir::{include_dir, Dir};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::unbounded_channel;
@@ -31,6 +32,10 @@ use tower_http::services::ServeDir;
 
 use edex_core::{paths, Core, Settings};
 use edex_proto::CoreEvent;
+
+/// The built UI is baked into the binary so `edex-serve.exe` is a single file
+/// that runs from anywhere. `--dist` switches back to reading a folder (dev).
+static EMBEDDED_UI: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../ui/dist");
 
 #[derive(Clone)]
 struct AppState {
@@ -48,7 +53,7 @@ async fn main() {
 
     let mut port: u16 = 7333;
     let mut dist: Option<PathBuf> = std::env::var_os("EDEX_DIST").map(PathBuf::from);
-    let mut open_browser = false;
+    let mut open_browser = true;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -56,20 +61,22 @@ async fn main() {
             "--port" | "-p" => port = args.next().and_then(|v| v.parse().ok()).unwrap_or(port),
             "--dist" | "-d" => dist = args.next().map(PathBuf::from),
             "--open" | "-o" => open_browser = true,
+            "--no-open" => open_browser = false,
             "--help" | "-h" => {
-                println!("edex-serve [--port 7333] [--dist ui/dist] [--open]");
+                println!("edex-serve [--port 7333] [--dist ui/dist] [--no-open]");
                 return;
             }
             other => eprintln!("ignoring unknown argument {other}"),
         }
     }
 
-    let dist = dist.or_else(default_dist).unwrap_or_else(|| PathBuf::from("ui/dist"));
-    if !dist.join("index.html").is_file() {
-        eprintln!(
-            "warning: {} has no index.html — build the UI first (npm --prefix ui run build)",
-            dist.display()
-        );
+    // Embedded UI by default: one file, runs from anywhere. `--dist` is for
+    // development, where the freshly built folder should win.
+    let disk_ui = dist.filter(|path| path.join("index.html").is_file());
+    if let Some(path) = disk_ui.as_ref() {
+        println!("serving UI from {}", canonical(path).display());
+    } else {
+        println!("serving UI embedded in this binary");
     }
 
     let settings = Settings::load_or_default(&paths::settings_path());
@@ -88,8 +95,12 @@ async fn main() {
         .route("/ws", get(ws_handler))
         .route("/file", get(file_handler))
         .route("/api/info", get(info_handler))
-        .fallback_service(ServeDir::new(&dist).append_index_html_on_directories(true))
         .with_state(state);
+
+    let app = match disk_ui {
+        Some(dir) => app.fallback_service(ServeDir::new(dir).append_index_html_on_directories(true)),
+        None => app.fallback(embedded_ui),
+    };
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = match tokio::net::TcpListener::bind(addr).await {
@@ -101,7 +112,7 @@ async fn main() {
     };
 
     let url = format!("http://127.0.0.1:{port}/");
-    println!("eDEX serving {} on {url}", dist.display());
+    println!("eDEX ready on {url}");
     if open_browser {
         open_url(&url);
     }
@@ -111,20 +122,41 @@ async fn main() {
     }
 }
 
-/// Walks up from the executable and the working directory looking for a built UI.
-fn default_dist() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("ui/dist"));
-            candidates.push(dir.join("../../../ui/dist"));
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Serves the UI baked into the binary; unknown paths fall back to index.html.
+async fn embedded_ui(uri: Uri) -> Response {
+    let requested = uri.path().trim_start_matches('/');
+    let path = if requested.is_empty() {
+        "index.html"
+    } else {
+        requested
+    };
+
+    let file = EMBEDDED_UI
+        .get_file(path)
+        .or_else(|| EMBEDDED_UI.get_file("index.html"));
+
+    match file {
+        Some(file) => {
+            let mime = mime_guess::from_path(path).first_or_octet_stream();
+            (
+                [
+                    (header::CONTENT_TYPE, mime.as_ref().to_string()),
+                    (header::CACHE_CONTROL, "no-cache".to_string()),
+                ],
+                axum::body::Body::from(file.contents()),
+            )
+                .into_response()
         }
+        None => (
+            StatusCode::NOT_FOUND,
+            "this build has no embedded UI — rebuild with `npm --prefix ui run build` first",
+        )
+            .into_response(),
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("ui/dist"));
-        candidates.push(cwd.join("../../ui/dist"));
-    }
-    candidates.into_iter().find(|p| p.join("index.html").is_file())
 }
 
 fn open_url(url: &str) {
@@ -186,6 +218,7 @@ async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl
 }
 
 async fn client(socket: WebSocket, state: AppState) {
+    tracing::debug!("ws client connected");
     let (mut sender, mut receiver) = socket.split();
     let (event_tx, mut event_rx) = unbounded_channel::<CoreEvent>();
 
@@ -205,6 +238,7 @@ async fn client(socket: WebSocket, state: AppState) {
                 match event {
                     Some(event) => {
                         if let Ok(text) = serde_json::to_string(&event) {
+                            tracing::debug!(len = text.len(), "sending event");
                             if sender.send(Message::Text(text.into())).await.is_err() {
                                 break;
                             }
@@ -251,6 +285,7 @@ fn handle_rpc(core: &Core, raw: &str) -> String {
         }
     };
 
+    tracing::debug!(method = %request.method, "rpc");
     match dispatch(core, &request.method, request.params) {
         Ok(result) => json!({ "id": request.id, "ok": true, "result": result }).to_string(),
         Err(err) => json!({ "id": request.id, "ok": false, "error": err }).to_string(),

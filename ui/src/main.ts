@@ -358,11 +358,14 @@ async function main(): Promise<void> {
   await wireEvents();
   await openTerminalSession();
   await initKeyboard();
-  await initGlobe();
+
+  // The globe payload is ~1 MB; never let it hold up the socket table, the
+  // shortcuts or anything else that is already ready to run.
   void pollConnections();
   window.setInterval(() => void pollConnections(), 4_000);
   window.addEventListener('resize', () => globe?.resize());
   bindShortcuts();
+  void initGlobe();
 
   el('fs-shortcut').textContent = 'ctrl+p find';
   term.focus();

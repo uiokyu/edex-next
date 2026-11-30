@@ -50,14 +50,18 @@ removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Two ways to run the same core and the same UI:
 
 ```bash
-# 1) localhost mode — works on any machine with a browser (no WebView2 needed)
-npm --prefix ui run build
-cargo run -p edex-serve -- --port 7333 --open        # http://127.0.0.1:7333
+# 1) localhost mode — one binary, no WebView2 needed
+cargo run -p edex-serve --release -- --port 7333     # opens the browser
+#   …or just double-click target\release\edex-serve.exe (10.7 MB, UI embedded)
 
 # 2) desktop window (Tauri + WebView2)
 cd ui && npm run dev                                 # terminal 1 (debug builds)
 cargo run -p edex-desktop                            # terminal 2
 ```
+
+`edex-serve` flags: `--port 7333`, `--no-open`, `--dist <dir>` (serve a dev build
+from disk instead of the embedded copy). On first run it writes
+`%APPDATA%\edex\settings.json` so there is something to edit.
 
 The desktop build in `target/release/edex-desktop.exe` embeds the UI and needs
 no dev server. Prerequisites: Rust 1.85+, Node 20+, and for the desktop shell a
