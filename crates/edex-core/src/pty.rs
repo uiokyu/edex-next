@@ -61,10 +61,16 @@ impl PtySpec {
     }
 }
 
+/// How much recent output is kept per session so a late-attaching frontend can
+/// repaint the screen. 64 KiB is far more than a ConPTY screen's worth.
+const REPLAY_LIMIT: usize = 64 * 1024;
+
 struct Session {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
+    /// Rolling tail of the session output (see `replay`).
+    output: Arc<Mutex<std::collections::VecDeque<u8>>>,
 }
 
 pub struct PtyManager {
@@ -122,10 +128,12 @@ impl PtyManager {
         let reader = master.try_clone_reader()?;
         let writer = Arc::new(Mutex::new(master.take_writer()?));
         let child = Arc::new(Mutex::new(child));
+        let output = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         let session = Arc::new(Session {
             master: Mutex::new(master),
             writer: Arc::clone(&writer),
             child: Arc::clone(&child),
+            output: Arc::clone(&output),
         });
 
         // Register the session *before* any thread starts. The old order spawned
@@ -149,6 +157,7 @@ impl PtyManager {
             } else {
                 None
             },
+            output,
         );
         self.spawn_reaper(spec.session.clone(), child);
 
@@ -160,6 +169,7 @@ impl PtyManager {
         session: String,
         mut reader: Box<dyn Read + Send>,
         writer: Option<Arc<Mutex<Box<dyn Write + Send>>>>,
+        output: Arc<Mutex<std::collections::VecDeque<u8>>>,
     ) {
         let bus = self.bus.clone();
         let name = format!("edex-pty-out-{session}");
@@ -171,6 +181,14 @@ impl PtyManager {
                     Ok(0) => break,
                     Ok(n) => {
                         let chunk = &buf[..n];
+                        // Keep a rolling tail for late subscribers, then publish.
+                        {
+                            let mut tail = crate::sync::lock(&output);
+                            tail.extend(chunk.iter().copied());
+                            while tail.len() > REPLAY_LIMIT {
+                                tail.pop_front();
+                            }
+                        }
                         // ConPTY blocks the child on its startup cursor query.
                         if !answered_dsr && chunk.windows(4).any(|w| w == b"\x1b[6n") {
                             answered_dsr = true;
@@ -224,6 +242,13 @@ impl PtyManager {
         Ok(())
     }
 
+    /// Tail of the session output (up to 64 KiB), so a frontend that attached
+    /// late can repaint instead of showing an empty terminal.
+    pub fn replay(&self, session: &str) -> Result<Vec<u8>> {
+        let session = self.session(session)?;
+        let tail = crate::sync::lock(&session.output);
+        Ok(tail.iter().copied().collect())
+    }
     pub fn resize(&self, session: &str, cols: u16, rows: u16) -> Result<()> {
         let session = self.session(session)?;
         let master = crate::sync::lock(&session.master);

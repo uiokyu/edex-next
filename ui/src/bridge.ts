@@ -120,6 +120,8 @@ export async function invoke<T>(
       return rpc<T>('net_location');
     case 'net_info':
       return rpc<T>('net_info');
+    case 'pty_replay':
+      return rpc<T>('pty_replay', { session: args.session });
     case 'set_settings':
       return rpc<T>('set_settings', { settings: args.settings });
     case 'fs_list':

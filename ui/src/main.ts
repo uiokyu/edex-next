@@ -117,6 +117,16 @@ async function openSession(id: string, cols: number, rows: number): Promise<void
     });
   } catch (error) {
     tabs.write(id, encoder.encode(`\r\n\x1b[31mfailed to start shell: ${String(error)}\x1b[0m\r\n`));
+    return;
+  }
+
+  // Safety net: if the shell's banner was printed before this webview finished
+  // subscribing, the live stream starts mid-screen. Ask the core for its tail.
+  for (const delay of [400, 1200]) {
+    await sleep(delay);
+    if (tabs.hasOutput(id)) return;
+    const replay = await api.ptyReplay(id);
+    if (replay) tabs.write(id, b64decode(replay));
   }
 }
 
@@ -438,7 +448,8 @@ async function main(): Promise<void> {
 
   await booting;
   await wireEvents();
-  await openSession(tabs.activeId, tabs.activeTab?.terminal.cols ?? 80, tabs.activeTab?.terminal.rows ?? 24);
+  // First tab starts only now: its PTY output has a subscriber.
+  tabs.activate(0);
   await initKeyboard(settings?.keyboard ?? 'en-US');
 
   // The globe payload is ~1 MB; never let it hold up the socket table, the

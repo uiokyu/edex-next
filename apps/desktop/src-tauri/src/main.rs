@@ -255,6 +255,14 @@ fn net_info(state: State<'_, AppState>) -> edex_proto::NetworkInfo {
         .unwrap_or_default()
 }
 
+/// Base64 tail of a terminal's recent output; lets the UI repaint a shell whose
+/// banner was printed before the webview finished subscribing.
+#[tauri::command]
+fn pty_replay(state: State<'_, AppState>, session: String) -> Result<String, String> {
+    let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
+    core.pty_replay(&session).map_err(|err| err.to_string())
+}
+
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>) -> Result<(), String> {
     let core = state.core.lock().map_err(|_| "core state poisoned".to_string())?;
@@ -430,6 +438,7 @@ fn main() {
             net_probe,
             net_location,
             net_info,
+            pty_replay,
             core_info,
 
             fs_list,

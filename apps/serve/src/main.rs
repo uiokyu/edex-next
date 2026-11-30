@@ -638,6 +638,14 @@ fn dispatch(core: &Core, method: &str, params: Value) -> Result<Value, String> {
             Ok(serde_json::to_value(core.location()).map_err(|e| e.to_string())?)
         }
         "net_info" => Ok(serde_json::to_value(core.network_info()).map_err(|e| e.to_string())?),
+        "pty_replay" => {
+            #[derive(Deserialize)]
+            struct Params {
+                session: String,
+            }
+            let params: Params = serde_json::from_value(params).map_err(|e| e.to_string())?;
+            Ok(Value::String(core.pty_replay(&params.session).map_err(as_error)?))
+        }
         "set_settings" => {
             #[derive(Deserialize)]
             struct Params {

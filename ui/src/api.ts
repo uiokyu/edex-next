@@ -125,6 +125,15 @@ export const api = {
     }
   },
 
+  async ptyReplay(session: string): Promise<string | null> {
+    if (!hasBackend) return null;
+    try {
+      return await invoke<string>('pty_replay', { session });
+    } catch {
+      return null;
+    }
+  },
+
   async setSettings(settings: Settings): Promise<Settings> {
     if (!hasBackend) return settings;
     return invoke<Settings>('set_settings', { settings });

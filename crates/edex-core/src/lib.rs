@@ -159,6 +159,12 @@ impl Core {
         Ok(next)
     }
 
+    /// Base64 tail of a PTY session, for a UI that attached after the shell
+    /// already printed its banner.
+    pub fn pty_replay(&self, session: &str) -> Result<String> {
+        let bytes = self.pty.replay(session)?;
+        Ok(B64.encode(bytes))
+    }
     /// Pushes a user-facing message; also used as the boot log transport.
     pub fn notice(&self, level: NoticeLevel, message: impl Into<String>) {
         let silent = !crate::sync::read(&self.settings).audio;

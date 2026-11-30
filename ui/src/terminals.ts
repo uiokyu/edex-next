@@ -18,6 +18,7 @@ export interface TerminalTab {
   host: HTMLDivElement;
   button: HTMLButtonElement;
   started: boolean;
+  received: boolean;
 }
 
 export class TerminalTabs {
@@ -93,7 +94,7 @@ export class TerminalTabs {
       terminal.onData((data) => this.dataHandler?.(id, data));
       terminal.onResize(({ cols, rows }) => this.resizeHandler?.(id, cols, rows));
 
-      this.tabs.push({ id, label, terminal, fit, host, button, started: false });
+      this.tabs.push({ id, label, terminal, fit, host, button, started: false, received: false });
     });
 
     this.activate(0);
@@ -128,7 +129,14 @@ export class TerminalTabs {
 
   write(id: string, data: Uint8Array): void {
     const tab = this.tabs.find((entry) => entry.id === id);
-    tab?.terminal.write(data);
+    if (!tab) return;
+    tab.received = true;
+    tab.terminal.write(data);
+  }
+
+  /** True once the tab has rendered at least one byte of shell output. */
+  hasOutput(id: string): boolean {
+    return this.tabs.find((entry) => entry.id === id)?.received ?? false;
   }
 
   writeActive(data: string | Uint8Array): void {
