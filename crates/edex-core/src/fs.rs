@@ -118,7 +118,8 @@ fn normalize(path: &Path) -> PathBuf {
     for component in path.components() {
         match component {
             std::path::Component::ParentDir => {
-                if !out.pop() {
+                // `C:\..` is still `C:\`; never push a `..` above a root.
+                if !out.pop() && !path.is_absolute() {
                     out.push(component.as_os_str());
                 }
             }
@@ -140,16 +141,22 @@ fn to_unix_ms(time: SystemTime) -> Option<u64> {
 }
 
 /// Reads the head of a text file for the preview overlay. Refuses anything that
-/// is not valid UTF-8-ish text, and never reads more than `max_bytes`.
+/// is not valid UTF-8-ish text, and never reads more than `max_bytes` — the old
+/// implementation slurped the whole file and then truncated, which is a memory
+/// bomb for a 4 GB log.
 pub fn read_text(path: &Path, max_bytes: usize) -> Result<String> {
+    use std::io::Read;
+
     let meta = std::fs::metadata(path)?;
     if meta.is_dir() {
         return Err(crate::CoreError::BadPayload("is a directory".into()));
     }
-    let limit = max_bytes.min(meta.len() as usize).max(1);
-    let bytes = std::fs::read(path)?;
-    let slice = &bytes[..limit.min(bytes.len())];
-    Ok(String::from_utf8_lossy(slice).to_string())
+
+    let file = std::fs::File::open(path)?;
+    let budget = max_bytes.max(1) as u64;
+    let mut buffer = Vec::with_capacity(budget.min(meta.len()).min(1 << 20) as usize);
+    file.take(budget).read_to_end(&mut buffer)?;
+    Ok(String::from_utf8_lossy(&buffer).to_string())
 }
 
 /// Hands a file to the OS default handler.

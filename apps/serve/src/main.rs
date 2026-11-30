@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::http::{header, StatusCode, Uri};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -89,7 +89,9 @@ async fn main() {
     };
     core.notice(edex_proto::NoticeLevel::Info, "core online (serve mode)");
 
-    let state = AppState { core };
+    let state = AppState {
+        core: Arc::clone(&core),
+    };
 
     let app = Router::new()
         .route("/ws", get(ws_handler))
@@ -103,22 +105,51 @@ async fn main() {
     };
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let url = format!("http://127.0.0.1:{port}/");
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
+        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
+            // Starting a second copy is a normal thing to do (double-click twice).
+            // Open the instance that is already there instead of vanishing.
+            println!("eDEX is already running on {url}");
+            if open_browser {
+                if let Err(open_err) = open_url(&url) {
+                    eprintln!("could not open a browser: {open_err}");
+                    println!("open {url} manually");
+                }
+            }
+            return;
+        }
         Err(err) => {
             eprintln!("cannot bind {addr}: {err}");
+            eprintln!("is another program using that port? try --port 7334");
             std::process::exit(1);
         }
     };
 
-    let url = format!("http://127.0.0.1:{port}/");
     println!("eDEX ready on {url}");
     if open_browser {
-        open_url(&url);
+        match open_url(&url) {
+            Ok(()) => {}
+            Err(err) => {
+                eprintln!("could not open a browser automatically: {err}");
+                println!("open {url} manually");
+            }
+        }
     }
 
-    if let Err(err) = axum::serve(listener, app).await {
-        eprintln!("server stopped: {err}");
+    // Ctrl+C must close the PTYs: on Windows a ConPTY child outlives its parent
+    // otherwise, leaving PowerShell processes behind on every restart.
+    tokio::select! {
+        result = axum::serve(listener, app) => {
+            if let Err(err) = result {
+                eprintln!("server stopped: {err}");
+            }
+        }
+        _ = tokio::signal::ctrl_c() => {
+            println!("\nshutting down…");
+            core.shutdown();
+        }
     }
 }
 
@@ -126,7 +157,9 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Serves the UI baked into the binary; unknown paths fall back to index.html.
+/// Serves the UI baked into the binary. Only extension-less paths fall back to
+/// index.html — a missing `assets/foo.js` must be a 404, not an HTML document
+/// with a JavaScript content type.
 async fn embedded_ui(uri: Uri) -> Response {
     let requested = uri.path().trim_start_matches('/');
     let path = if requested.is_empty() {
@@ -135,9 +168,12 @@ async fn embedded_ui(uri: Uri) -> Response {
         requested
     };
 
-    let file = EMBEDDED_UI
-        .get_file(path)
-        .or_else(|| EMBEDDED_UI.get_file("index.html"));
+    let fallback = if Path::new(path).extension().is_none() {
+        EMBEDDED_UI.get_file("index.html")
+    } else {
+        None
+    };
+    let file = EMBEDDED_UI.get_file(path).or(fallback);
 
     match file {
         Some(file) => {
@@ -159,18 +195,180 @@ async fn embedded_ui(uri: Uri) -> Response {
     }
 }
 
-fn open_url(url: &str) {
+/// Opens the default browser.
+///
+/// `ShellExecuteW` is the canonical way, but it can report success and do
+/// nothing when the shell's association plumbing is unhappy (this machine does
+/// exactly that: code 42, no browser). So the primary path reads the registered
+/// `http` handler from the registry and launches it directly; `ShellExecuteW`
+/// stays as a fallback for anything unusual.
+fn open_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
-    let spawned = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let spawned = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
+    {
+        if let Err(registry_err) = launch_registered_browser(url) {
+            tracing::debug!(%registry_err, "registry launch failed, falling back to ShellExecuteW");
+            shell_execute(url)?;
+        }
+        Ok(())
+    }
 
-    if let Err(err) = spawned {
-        eprintln!("could not open a browser automatically: {err}");
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .status()
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .status()
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    }
+}
+
+#[cfg(windows)]
+fn launch_registered_browser(url: &str) -> Result<(), String> {
+    use winreg::enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER};
+    use winreg::RegKey;
+
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    let choice = user
+        .open_subkey(
+            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http\UserChoice",
+        )
+        .map_err(|err| format!("no http association: {err}"))?;
+    let prog_id: String = choice
+        .get_value("ProgId")
+        .map_err(|err| format!("no ProgId: {err}"))?;
+
+    let classes = RegKey::predef(HKEY_CLASSES_ROOT);
+    let command_key = classes
+        .open_subkey(format!(r"{prog_id}\shell\open\command"))
+        .map_err(|err| format!("no command for {prog_id}: {err}"))?;
+    let template: String = command_key
+        .get_value("")
+        .map_err(|err| format!("no command line: {err}"))?;
+
+    // `"C:\...\msedge.exe" --single-argument %1`
+    let (program, args) =
+        split_command_line(&template).ok_or_else(|| format!("cannot parse `{template}`"))?;
+    if program.is_empty() {
+        return Err("empty browser command".to_string());
+    }
+
+    // Run the executable directly. Going through `cmd /C "<whole line>"` breaks
+    // on the quoting — cmd treats the quoted exe plus its arguments as one
+    // program name — which is exactly why "no browser opened" happened.
+    let args: Vec<String> = args
+        .iter()
+        .map(|arg| arg.replace("%1", url).replace("%L", url))
+        .collect();
+
+    tracing::info!(program = %program, "launching browser");
+    let mut child = std::process::Command::new(&program)
+        .args(&args)
+        .spawn()
+        .map_err(|err| format!("could not start {program}: {err}"))?;
+
+    // The launcher may hand the URL to an already-running browser and exit 0.
+    // A non-zero exit within a second means it never got there (locked-down
+    // profile, broken install), and the user deserves the URL on screen rather
+    // than a silent console.
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    match child.try_wait() {
+        Ok(Some(status)) if !status.success() => Err(format!(
+            "{program} exited immediately with {status} — open {url} manually"
+        )),
+        Ok(_) => Ok(()),
+        Err(err) => Err(format!("could not check the browser process: {err}")),
+    }
+}
+
+/// Splits a registry command template into program + arguments, honouring
+/// double quotes around either. Good enough for browser command lines.
+#[cfg(windows)]
+fn split_command_line(template: &str) -> Option<(String, Vec<String>)> {
+    let mut rest = template.trim();
+    let program = if let Some(stripped) = rest.strip_prefix('"') {
+        let end = stripped.find('"')?;
+        let program = stripped[..end].to_string();
+        rest = stripped[end + 1..].trim_start();
+        program
+    } else {
+        let (program, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        rest = tail.trim_start();
+        program.to_string()
+    };
+
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for ch in rest.chars() {
+        match ch {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !current.is_empty() {
+                    args.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+
+    Some((program, args))
+}
+
+#[cfg(windows)]
+fn shell_execute(url: &str) -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show: i32,
+        ) -> *mut c_void;
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(value)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    let operation = wide("open");
+    let file = wide(url);
+    // 1 = SW_SHOWNORMAL. The return value is a HINSTANCE-style code where
+    // anything <= 32 means failure.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    let code = result as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecuteW returned {code}"))
     }
 }
 
@@ -193,22 +391,79 @@ struct FileQuery {
 
 /// Local file access for the PDF reader and the media player. Browsers cannot
 /// read `file://` URLs from an http origin, so the UI asks the core instead.
-async fn file_handler(Query(query): Query<FileQuery>) -> Response {
+///
+/// Streams instead of slurping (a 4 GB video used to be read into RAM) and
+/// implements `Range` so `<video>` can seek.
+async fn file_handler(Query(query): Query<FileQuery>, headers: HeaderMap) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
+    use tokio_util::io::ReaderStream;
+
     let path = Path::new(&query.path);
-    match tokio::fs::read(path).await {
-        Ok(bytes) => {
-            let mime = mime_guess::from_path(path).first_or_octet_stream();
-            (
-                [
-                    (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                    (header::CACHE_CONTROL, "no-store".to_string()),
-                ],
-                bytes,
-            )
-                .into_response()
-        }
-        Err(err) => (StatusCode::NOT_FOUND, err.to_string()).into_response(),
+    let meta = match tokio::fs::metadata(path).await {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return (StatusCode::BAD_REQUEST, "not a regular file").into_response(),
+        Err(err) => return (StatusCode::NOT_FOUND, err.to_string()).into_response(),
+    };
+
+    let total = meta.len();
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| parse_range(value, total));
+
+    let mut file = match tokio::fs::File::open(path).await {
+        Ok(file) => file,
+        Err(err) => return (StatusCode::NOT_FOUND, err.to_string()).into_response(),
+    };
+
+    let (status, start, length) = match range {
+        Some((start, end)) => (StatusCode::PARTIAL_CONTENT, start, end - start + 1),
+        None => (StatusCode::OK, 0, total),
+    };
+
+    if start > 0 && file.seek(SeekFrom::Start(start)).await.is_err() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "seek failed").into_response();
     }
+
+    let mut response = axum::body::Body::from_stream(ReaderStream::new(file.take(length)))
+        .into_response();
+    let response_headers = response.headers_mut();
+    response_headers.insert(
+        header::CONTENT_TYPE,
+        mime.as_ref().parse().unwrap_or_else(|_| "application/octet-stream".parse().unwrap()),
+    );
+    response_headers.insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    response_headers.insert(
+        header::CONTENT_LENGTH,
+        length.to_string().parse().unwrap(),
+    );
+    if status == StatusCode::PARTIAL_CONTENT {
+        response_headers.insert(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{}/{total}", start + length - 1)
+                .parse()
+                .unwrap(),
+        );
+    }
+    *response.status_mut() = status;
+    response
+}
+
+/// `bytes=0-1023` / `bytes=2048-` — enough for media seeking. Multi-range
+/// requests are ignored (we answer with the whole file), which browsers tolerate.
+fn parse_range(value: &str, total: u64) -> Option<(u64, u64)> {
+    let spec = value.trim().strip_prefix("bytes=")?;
+    let (start, end) = spec.split_once('-')?;
+    let start: u64 = start.trim().parse().ok()?;
+    let end: u64 = match end.trim() {
+        "" => total.saturating_sub(1),
+        value => value.parse().ok()?,
+    };
+    if total == 0 || start > end || start >= total {
+        return None;
+    }
+    Some((start, end.min(total - 1)))
 }
 
 // ------------------------------------------------------------------ socket
@@ -223,12 +478,21 @@ async fn client(socket: WebSocket, state: AppState) {
     let (event_tx, mut event_rx) = unbounded_channel::<CoreEvent>();
 
     // The core publishes on a blocking channel; hand events to the async side.
+    // The stop channel matters: without it the forwarding thread would sit in
+    // `recv()` forever after the page closes (one leaked thread per reload).
+    let (stop_tx, stop_rx) = crossbeam_channel::bounded::<()>(1);
     let events = state.core.subscribe();
-    std::thread::spawn(move || {
-        while let Ok(event) = events.recv() {
-            if event_tx.send(event).is_err() {
-                break;
-            }
+    std::thread::spawn(move || loop {
+        crossbeam_channel::select! {
+            recv(events) -> message => match message {
+                Ok(event) => {
+                    if event_tx.send(event).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            },
+            recv(stop_rx) -> _ => break,
         }
     });
 
@@ -250,7 +514,18 @@ async fn client(socket: WebSocket, state: AppState) {
             incoming = receiver.next() => {
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
-                        let reply = handle_rpc(&state.core, &text);
+                        // Every RPC touches sysinfo / the filesystem / netstat and
+                        // can take milliseconds; keep it off the async worker.
+                        let core = Arc::clone(&state.core);
+                        let reply = match tokio::task::spawn_blocking(move || handle_rpc(&core, &text)).await {
+                            Ok(reply) => reply,
+                            Err(err) => json!({
+                                "id": Value::Null,
+                                "ok": false,
+                                "error": format!("rpc worker failed: {err}")
+                            })
+                            .to_string(),
+                        };
                         if sender.send(Message::Text(reply.into())).await.is_err() {
                             break;
                         }
@@ -265,6 +540,11 @@ async fn client(socket: WebSocket, state: AppState) {
             }
         }
     }
+
+    // Tell the forwarding thread to leave; otherwise it lives until the next
+    // event happens to arrive and fails to send.
+    let _ = stop_tx.send(());
+    tracing::debug!("ws client gone");
 }
 
 #[derive(Deserialize)]
@@ -424,5 +704,28 @@ fn dispatch(core: &Core, method: &str, params: Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         other => Err(format!("unknown method `{other}`")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_range;
+
+    #[test]
+    fn range_bounds() {
+        assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_range("bytes=900-", 1000), Some((900, 999)));
+        assert_eq!(parse_range("bytes=999-999", 1000), Some((999, 999)));
+    }
+
+    #[test]
+    fn range_clamps_and_rejects() {
+        // A server may clamp an over-long end instead of failing the request.
+        assert_eq!(parse_range("bytes=0-5000", 1000), Some((0, 999)));
+        assert_eq!(parse_range("bytes=1000-1200", 1000), None);
+        assert_eq!(parse_range("bytes=50-10", 1000), None);
+        assert_eq!(parse_range("items=0-10", 1000), None);
+        assert_eq!(parse_range("bytes=", 1000), None);
+        assert_eq!(parse_range("bytes=0-", 0), None);
     }
 }

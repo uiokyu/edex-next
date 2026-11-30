@@ -81,10 +81,6 @@ impl PtyManager {
     }
 
     pub fn open(&self, spec: PtySpec) -> Result<()> {
-        if self.sessions.lock().expect("pty map poisoned").contains_key(&spec.session) {
-            return Err(CoreError::SessionExists(spec.session));
-        }
-
         let pair = native_pty_system().openpty(PtySize {
             rows: spec.rows.max(1),
             cols: spec.cols.max(1),
@@ -98,7 +94,14 @@ impl PtyManager {
             cmd.arg(arg);
         }
         if let Some(cwd) = spec.cwd.as_deref().filter(|c| !c.is_empty()) {
-            cmd.cwd(cwd);
+            // A deleted/moved working directory used to make `spawn_command` fail
+            // with a bare "directory not found", which surfaced as a terminal that
+            // never started. Falling back to the default is the friendly answer.
+            if std::path::Path::new(cwd).is_dir() {
+                cmd.cwd(cwd);
+            } else {
+                tracing::warn!(cwd, "configured working directory is gone; using the default");
+            }
         }
         // A GUI process inherits a thinner environment than a terminal; feed the
         // login shell's own env in so `cargo`, `node`, `code` stay reachable.
@@ -125,6 +128,19 @@ impl PtyManager {
             child: Arc::clone(&child),
         });
 
+        // Register the session *before* any thread starts. The old order spawned
+        // the reaper first, so a command that exits instantly (cmd /c echo) could
+        // be reaped before the insert — leaving a ghost session that permanently
+        // rejected the same name. The check and the insert also have to happen
+        // under one lock, otherwise two opens can both pass the check.
+        {
+            let mut sessions = crate::sync::lock(&self.sessions);
+            if sessions.contains_key(&spec.session) {
+                return Err(CoreError::SessionExists(spec.session));
+            }
+            sessions.insert(spec.session.clone(), Arc::clone(&session));
+        }
+
         self.spawn_reader(
             spec.session.clone(),
             reader,
@@ -135,11 +151,6 @@ impl PtyManager {
             },
         );
         self.spawn_reaper(spec.session.clone(), child);
-
-        self.sessions
-            .lock()
-            .expect("pty map poisoned")
-            .insert(spec.session.clone(), session);
 
         Ok(())
     }
@@ -191,10 +202,10 @@ impl PtyManager {
         let name = format!("edex-pty-wait-{session}");
         let spawned = thread::Builder::new().name(name).spawn(move || {
             let code = {
-                let mut child = child.lock().expect("pty child poisoned");
+                let mut child = crate::sync::lock(&child);
                 child.wait().ok().map(|status| status.exit_code() as i32)
             };
-            sessions.lock().expect("pty map poisoned").remove(&session);
+            crate::sync::lock(&sessions).remove(&session);
             bus.send(CoreEvent::PtyExit {
                 session: session.clone(),
                 code,
@@ -207,7 +218,7 @@ impl PtyManager {
 
     pub fn write(&self, session: &str, bytes: &[u8]) -> Result<()> {
         let session = self.session(session)?;
-        let mut writer = session.writer.lock().expect("pty writer poisoned");
+        let mut writer = crate::sync::lock(&session.writer);
         writer.write_all(bytes)?;
         writer.flush()?;
         Ok(())
@@ -215,7 +226,7 @@ impl PtyManager {
 
     pub fn resize(&self, session: &str, cols: u16, rows: u16) -> Result<()> {
         let session = self.session(session)?;
-        let master = session.master.lock().expect("pty master poisoned");
+        let master = crate::sync::lock(&session.master);
         master.resize(PtySize {
             rows: rows.max(1),
             cols: cols.max(1),
@@ -228,27 +239,19 @@ impl PtyManager {
     /// Kills the child; the reaper thread then publishes `PtyExit`.
     pub fn close(&self, session: &str) -> Result<()> {
         let session = self.session(session)?;
-        let mut child = session.child.lock().expect("pty child poisoned");
+        let mut child = crate::sync::lock(&session.child);
         child.kill()?;
         Ok(())
     }
 
     pub fn sessions(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .sessions
-            .lock()
-            .expect("pty map poisoned")
-            .keys()
-            .cloned()
-            .collect();
+        let mut names: Vec<String> = crate::sync::lock(&self.sessions).keys().cloned().collect();
         names.sort();
         names
     }
 
     fn session(&self, name: &str) -> Result<Arc<Session>> {
-        self.sessions
-            .lock()
-            .expect("pty map poisoned")
+        crate::sync::lock(&self.sessions)
             .get(name)
             .cloned()
             .ok_or_else(|| CoreError::NoSuchSession(name.to_string()))

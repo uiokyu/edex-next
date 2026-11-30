@@ -18,6 +18,7 @@ pub mod paths;
 pub mod pty;
 pub mod sampler;
 pub mod shellenv;
+pub mod sync;
 
 pub use bus::EventBus;
 pub use config::Settings;
@@ -65,12 +66,12 @@ impl Core {
     }
 
     pub fn settings(&self) -> Settings {
-        self.settings.read().expect("settings poisoned").clone()
+        crate::sync::read(&self.settings).clone()
     }
 
     /// Newest snapshot, so a window that opens late still paints immediately.
     pub fn snapshot(&self) -> Option<Snapshot> {
-        self.latest.lock().expect("latest poisoned").clone()
+        crate::sync::lock(&self.latest).clone()
     }
 
     pub fn pty(&self) -> &PtyManager {
@@ -93,7 +94,7 @@ impl Core {
 
     /// Pushes a user-facing message; also used as the boot log transport.
     pub fn notice(&self, level: NoticeLevel, message: impl Into<String>) {
-        let silent = !self.settings.read().expect("settings poisoned").audio;
+        let silent = !crate::sync::read(&self.settings).audio;
         self.bus.send(CoreEvent::Notice {
             level,
             message: message.into(),
@@ -102,7 +103,7 @@ impl Core {
     }
 
     pub fn set_theme(&self, id: &str) {
-        let mut settings = self.settings.write().expect("settings poisoned");
+        let mut settings = crate::sync::write(&self.settings);
         settings.theme = id.to_string();
     }
 
@@ -146,9 +147,11 @@ impl Core {
         self.settings().save(&paths::settings_path())
     }
 
-    /// Stops background work. Called on window destroy / app exit.
-    pub fn shutdown(&mut self) {
-        if let Some(mut sampler) = self.sampler.lock().expect("sampler poisoned").take() {
+    /// Stops background work and closes every PTY. `&self` on purpose: the serve
+    /// shell holds the core in an `Arc` and still has to shut down cleanly on
+    /// Ctrl+C, otherwise PowerShell children outlive the server.
+    pub fn shutdown(&self) {
+        if let Some(mut sampler) = crate::sync::lock(&self.sampler).take() {
             sampler.stop();
         }
         for session in self.pty.sessions() {

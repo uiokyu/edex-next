@@ -22,18 +22,18 @@ impl EventBus {
     /// Registers a listener. Dropping the returned receiver simply detaches it.
     pub fn subscribe(&self) -> Receiver<CoreEvent> {
         let (tx, rx) = unbounded();
-        self.subs.lock().expect("bus poisoned").push(tx);
+        crate::sync::lock(&self.subs).push(tx);
         rx
     }
 
     pub fn send(&self, event: CoreEvent) {
-        let mut subs = self.subs.lock().expect("bus poisoned");
+        let mut subs = crate::sync::lock(&self.subs);
         subs.retain(|tx| tx.send(event.clone()).is_ok());
     }
 
     /// Current number of live listeners; handy in tests and diagnostics.
     pub fn len(&self) -> usize {
-        self.subs.lock().expect("bus poisoned").len()
+        crate::sync::lock(&self.subs).len()
     }
 
     pub fn is_empty(&self) -> bool {
