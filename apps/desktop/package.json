@@ -1,0 +1,14 @@
+{
+  "name": "edex-shell",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tauri shell for eDEX — build/bundle entry point for the Tauri CLI",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -77,7 +77,7 @@ terminal volumes — and keeps the core a pure byte pump.
 
 | Original (2.2.8) | Lines | New home | State |
 |---|---|---|---|
-| `_boot.js` | 341 | `apps/desktop/src/main.rs` | done |
+| `_boot.js` | 341 | `apps/desktop/src-tauri/src/main.rs` | done |
 | `_multithread.js` (cluster worker) | 74 | `crates/edex-core/src/sampler.rs` | done |
 | `terminal.class.js` + `node-pty` + `ws` | 445 | `crates/edex-core/src/pty.rs`, xterm in UI | done |
 | `sysinfo`, `cpuinfo`, `ramwatcher`, `hardwareInspector`, `conninfo`, `clock` | 515 | `sampler.rs` + `ui/src/panels.ts` | done |

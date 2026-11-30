@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/edex-proto", "crates/edex-core", "apps/desktop", "apps/serve"]
+members = ["crates/edex-proto", "crates/edex-core", "apps/desktop/src-tauri", "apps/serve"]
 
 [workspace.package]
 version = "0.1.0"

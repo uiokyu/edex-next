@@ -14,7 +14,7 @@ bundle.
 edex-next/
 ├── crates/edex-proto/     # wire types shared by core and any frontend
 ├── crates/edex-core/      # sampler, PTY, filesystem, sockets, settings  (no Tauri!)
-├── apps/desktop/          # thin Tauri shell: window + invoke + event bridge
+├── apps/desktop/          # Tauri CLI entry point (package.json + src-tauri/)
 ├── apps/serve/            # localhost mode: HTTP + WebSocket, same core and UI
 ├── ui/                    # Vite + TypeScript + xterm.js front end
 ├── vendor/infer/          # one-line patch, see docs/ARCHITECTURE.md
@@ -50,17 +50,30 @@ One workaround is baked into the tree: the Rust toolchain installed here (1.100.
 ICEs on `infer` 0.22, so that crate is vendored with a one-line change. Details and
 removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Quick start
+## Build & package
 
 ```bash
-# the deliverable: one self-contained desktop app (13.9 MB)
-npm --prefix ui run build
-cargo build --release -p edex-desktop
-# → target\release\edex-desktop.exe, double-click it
+# 1) development build
+npm --prefix ui install && npm --prefix ui run build
+cargo build --release -p edex-desktop            # → target\release\edex-desktop.exe
+
+# 2) Windows installer (NSIS, needs the Tauri CLI once)
+npm --prefix apps/desktop install
+npm --prefix apps/desktop run build              # → target\release\bundle\nsis\eDEX_<ver>_x64-setup.exe
+
+# 3) portable package (folder + zip, no installer)
+pwsh -File scripts/make-portable.ps1             # → dist\edex-<ver>-windows-x64.zip
 ```
 
-It runs borderless and fullscreen, embeds the whole UI, and needs only the
-WebView2 runtime that ships with Windows 10/11. `Alt+F4` closes it.
+Both artifacts were produced and run on Windows 11:
+
+| Artifact | Size |
+|---|---|
+| `eDEX_0.1.0_x64-setup.exe` (NSIS installer) | 5.6 MB |
+| `edex-0.1.0-windows-x64.zip` (portable) | 6.7 MB |
+
+The portable copy is genuinely portable: it creates `settings.json` and
+`webview2\` next to the exe on first run.
 
 Fallbacks, in order:
 
