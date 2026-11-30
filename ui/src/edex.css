@@ -243,6 +243,7 @@ body.no-intro #boot {
 }
 
 .panel.grow .body {
+  flex: 1 1 auto;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -312,8 +313,11 @@ body.no-intro #boot {
 .cores {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 12px;
+  gap: 7px 12px;
   overflow: hidden;
+  flex: 1 1 auto;
+  align-content: center;
+  padding-bottom: 2px;
 }
 
 .core {
@@ -405,4 +409,41 @@ body.no-intro #boot {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* --------------------------------------------------------- light themes */
+
+body.theme-light::after {
+  opacity: 0.12;
+  mix-blend-mode: normal;
+}
+
+body.theme-light .panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.75), transparent 42%),
+    rgba(255, 255, 255, 0.55);
+  border-color: rgba(var(--color_r), var(--color_g), var(--color_b), 0.32);
+}
+
+body.theme-light .panel::before,
+body.theme-light .panel::after {
+  border-color: rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+}
+
+body.theme-light .kv .k,
+body.theme-light .panel h2,
+body.theme-light .tag {
+  opacity: 0.75;
+}
+
+body.theme-light .meter {
+  background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.18);
+}
+
+body.theme-light #topbar {
+  border-bottom-color: rgba(var(--color_r), var(--color_g), var(--color_b), 0.35);
+}
+
+body.theme-light .logo {
+  text-shadow: none;
 }

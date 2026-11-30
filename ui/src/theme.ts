@@ -81,11 +81,22 @@ async function registerFonts(theme: Theme): Promise<void> {
   );
 }
 
+/** Relative luminance of "#rrggbb", 0..1. */
+function luminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
 /** Applies the theme to CSS custom properties and returns xterm options. */
 export async function applyTheme(theme: Theme): Promise<TerminalTheme> {
   await registerFonts(theme);
 
   const root = document.documentElement.style;
+  const background = theme.colors.light_black ?? '#05080d';
   root.setProperty('--font_main', `"${theme.cssvars.font_main}"`);
   root.setProperty('--font_main_light', `"${theme.cssvars.font_main_light}"`);
   root.setProperty('--font_mono', `"${theme.terminal.fontFamily}"`);
@@ -93,8 +104,12 @@ export async function applyTheme(theme: Theme): Promise<TerminalTheme> {
   root.setProperty('--color_g', String(theme.colors.g));
   root.setProperty('--color_b', String(theme.colors.b));
   root.setProperty('--color_black', theme.colors.black ?? '#000000');
-  root.setProperty('--color_light_black', theme.colors.light_black ?? '#05080d');
+  root.setProperty('--color_light_black', background);
   root.setProperty('--color_grey', theme.colors.grey ?? '#262828');
+
+  // `interstellar` is the one shipped theme that is actually light; it needs
+  // inverted panel tints or the translucent-black panels read as mud.
+  document.body.classList.toggle('theme-light', luminance(background) > 0.6);
 
   return {
     fontFamily: `"${theme.terminal.fontFamily}", monospace`,
