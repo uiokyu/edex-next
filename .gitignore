@@ -6,3 +6,4 @@ ui/dist/
 Thumbs.db
 .idea/
 .vscode/
+apps/desktop/gen/
