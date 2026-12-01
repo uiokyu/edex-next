@@ -150,7 +150,17 @@ Browser build with demo data; real themes, fonts and globe data.
 
 ![interstellar theme](docs/ui-preview-interstellar.png)
 
-## License
+## Credits & License
 
-GPL-3.0-or-later, inherited from eDEX-UI. Art assets (`ui/public/assets`) are
-from the original project and keep their original authors' copyright.
+This is a ground-up rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui)
+by **Gabriel Saillard (GitSquared)**, originally released under GPL-3.0. The art
+assets in `ui/public/assets` (themes, fonts, sounds, keyboard layouts, globe
+data) are carried over unchanged and remain under their original authors'
+copyright; everything else — the Rust core, the Tauri shell, the TypeScript UI —
+is new code written for this project.
+
+Because it is a derivative work, the whole repository is **GPL-3.0-or-later**:
+you can use, study, share and modify it, but distributed binaries must ship with
+the corresponding source and the same licence. See [LICENSE](LICENSE).
+
+Not affiliated with or endorsed by the original author.

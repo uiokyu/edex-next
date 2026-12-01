@@ -1,0 +1,20 @@
+# Normalise text on commit so a Windows checkout and a Linux checkout produce
+# the same diff, and never let git touch binary assets.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.wav binary
+*.mp3 binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.exe binary
+*.zip binary
+*.pdf binary
+*.glb binary
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
