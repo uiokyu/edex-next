@@ -1,181 +1,259 @@
-# eDEX — Rust core rewrite
+# eDEX
 
-A ground-up rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui) 2.2.8 with a
-**Rust kernel** and a **Tauri 2 / WebView2 shell**, keeping the original art
-assets (themes, fonts, sounds, keyboard layouts, globe point cloud) instead of
-re-drawing them.
+**A ground-up rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui) with a Rust core.**
 
-The old app was Electron 12 + 762 npm packages + a `node-pty` native module that
-needed `electron-rebuild` to exist. None of that survives here: the domain logic
-is a plain Rust library with no windowing dependency, and the UI is a static
-bundle.
+[中文说明](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Lessons learned](docs/LESSONS.md)
 
-```
-edex-next/
-├── crates/edex-proto/     # wire types shared by core and any frontend
-├── crates/edex-core/      # sampler, PTY, filesystem, sockets, settings  (no Tauri!)
-├── apps/desktop/          # Tauri CLI entry point (package.json + src-tauri/)
-├── apps/serve/            # localhost mode: HTTP + WebSocket, same core and UI
-├── ui/                    # Vite + TypeScript + xterm.js front end
-├── vendor/infer/          # one-line patch, see docs/ARCHITECTURE.md
-└── docs/ARCHITECTURE.md   # design, module mapping, toolchain notes
-```
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4.svg)](#requirements)
+[![Core: Rust](https://img.shields.io/badge/core-Rust-dea584.svg)](crates/edex-core)
+[![Shell: Tauri 2](https://img.shields.io/badge/shell-Tauri%202-24c8db.svg)](apps/desktop)
 
-## What works
+![eDEX](docs/ui-desktop.png)
 
-| Piece | State |
-|---|---|
-| Sampler: CPU (per-core), memory, swap, disks, interfaces + IPs, processes, uptime | working, tested |
-| PTY terminal (ConPTY, resize, write, reap) wired to xterm.js | working, tested against a real shell |
-| Five terminal tabs, each with its own PTY session and scrollback | working (`Ctrl+1..5` or click) |
-| File manager: home/drives, directory listing, breadcrumbs, type icons | working |
-| File manager filter (`filter…`) and right-click menu (open / OS / copy path) | working |
-| Socket table (`netstat` parse, listening first) | working, parser tested |
-| Latency + packet loss (TCP handshake to 3 resolvers) | working |
-| Public IP / city / ISP, drawn on the globe | working (needs internet) |
-| Settings page: theme, keyboard, shell, cwd, font, sampling, audio, fullscreen | working (`Ctrl+Shift+S`) |
-| On-screen keyboard from the original `kb_layouts` JSON | working (en-US), highlights real key presses |
-| Dot globe from the original `grid.json` point cloud | working, canvas renderer |
-| PDF reader (PDF.js), media player, text preview | working, via the asset protocol |
-| Fuzzy finder (`Ctrl+P`), theme picker (`Ctrl+Shift+T`), 21 themes | working |
-| Audio cues (13 original wav files) | working |
-| Settings persisted to `%APPDATA%\edex\settings.json` | working, tested |
+The original is Electron 12, 762 npm packages and a `node-pty` native module that
+needs `electron-rebuild` to exist. This rewrite keeps what made it good — the
+themes, the fonts, the sounds, the keyboard layouts, the globe point cloud, the
+whole visual language — and replaces everything underneath:
 
-**40 Rust tests** across the workspace, all green (`cargo test --workspace`).
-`cargo build -p edex-desktop` produces a 17 MB dev binary; the UI builds with
-`tsc --noEmit && vite build` (≈650 KB JS, 16 KB CSS, PDF.js worker in a separate
-chunk).
+- **`edex-core`** is a plain Rust library: system sampler, ConPTY terminals, file
+  system, socket table, connectivity probes, settings. No windowing, no async
+  runtime, no Tauri. It runs the same whether a desktop window, a browser, or a
+  test harness is driving it.
+- **One protocol** (`edex-proto`) carries every command and event. The desktop
+  shell speaks it over Tauri IPC, the localhost shell over a WebSocket, and the
+  static demo fakes it. The UI does not know which one it is talking to.
+- **Single 13.9 MB executable**, no Node, no npm, no `node_modules` at runtime.
 
-One workaround is baked into the tree: the Rust toolchain installed here (1.100.0)
-ICEs on `infer` 0.22, so that crate is vendored with a one-line change. Details and
-removal instructions live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+---
 
-## Build & package
+## Features
 
-```bash
-# 1) development build
-npm --prefix ui install && npm --prefix ui run build
-cargo build --release -p edex-desktop            # → target\release\edex-desktop.exe
+**Terminal**
+- Five tabs (`Ctrl+1..5`), each with its own ConPTY session, scrollback and cursor
+- Proper resize, exit reporting, and 64 KiB of replayable output per session so a
+  late-attaching window never shows a blank screen
+- Full UTF-8, mouse reporting, bracketed paste via xterm.js
 
-# 2) Windows installer (NSIS, needs the Tauri CLI once)
-npm --prefix apps/desktop install
-npm --prefix apps/desktop run build              # → target\release\bundle\nsis\eDEX_<ver>_x64-setup.exe
+**System**
+- Per-core CPU, frequency, load average; memory and swap; all mounted disks with
+  usage bars; interface throughput; top processes by CPU
+- Uptime, host, OS, architecture
 
-# 3) portable package (folder + zip, no installer)
-pwsh -File scripts/make-portable.ps1             # → dist\edex-<ver>-windows-x64.zip
+**Files**
+- Home/drives, breadcrumbs, type icons, filter box
+- Preview text, PDFs (PDF.js) and media in place; "open with the system" on demand
+- Right-click menu: preview / open with OS / copy path / copy name
+- Fuzzy finder over the current directory (`Ctrl+P`)
 
-# 4) release smoke test: launches the real exe, checks window + log + no console flashes
-pwsh -File scripts/smoke.ps1
-```
+**Network**
+- Socket table from the OS, listening sockets first
+- TCP-handshake latency and packet loss to three reachable targets
+- Default gateway and DNS resolvers
+- Public IP, city, region and ISP, drawn as a marker on the globe
 
-Both artifacts were produced and run on Windows 11:
+**Interface**
+- All 21 original themes, including their `injectCSS` **layout** variants
+  (`-notype` hides the keyboard, `disrupted` shifts the shell, `typeleft` swaps
+  panels …) — see [below](#themes-change-the-layout-too)
+- All 19 original keyboard layouts, selectable, highlighting real key presses
+- Audio cues, boot sequence, and a settings page (`Ctrl+Shift+S`) that validates
+  and persists every value
 
-| Artifact | Size |
-|---|---|
-| `eDEX_0.1.0_x64-setup.exe` (NSIS installer) | 5.6 MB |
-| `edex-0.1.0-windows-x64.zip` (portable) | 6.7 MB |
-
-The portable copy is genuinely portable: it creates `settings.json` and
-`webview2\` next to the exe on first run.
-
-Fallbacks, in order:
-
-```bash
-# localhost mode: same core, same UI, any browser (no WebView2 at all)
-cargo run -p edex-serve --release          # → http://127.0.0.1:7333
-
-# dev loop: Vite hot reload + a debug shell
-cd ui && npm run dev                        # terminal 1
-cargo run -p edex-desktop                   # terminal 2
-```
-
-`edex-serve` flags: `--port 7333`, `--no-open`, `--dist <dir>`.
-
-> Windows notes: the release shell requires the `custom-protocol` cargo feature
-> (already set) — without it Tauri keeps loading `http://localhost:5173` in what
-> looks like a production build. The WebView2 profile is created next to the
-> binary when `%APPDATA%` is not writable, so the app also works from a USB stick.
-
-![desktop window](docs/ui-desktop.png)
-
-The window is borderless and starts fullscreen (`forceFullscreen` in
-`%APPDATA%\edex\settings.json`); `Alt+F4` closes it.
-
-> Launch note: start the binary from a normal terminal or Explorer. A process
-> started inside a locked-down agent/CI sandbox may fail before any app code runs,
-> with `Failed to setup app: ... (os error 5)` — WebView2 cannot create its
-> environment there. That is the sandbox denying writes, not an application bug.
-
-### Troubleshooting: the desktop window never appears
-
-The shell writes a log with a full panic backtrace before it dies:
-
-```
-%APPDATA%\edex\desktop.log        (or edex-desktop.log next to the exe)
-```
-
-Current status on this machine: a **stock `tauri` hello-world fails the same
-way** (`E_ACCESSDENIED` while creating the WebView2 environment), from a normal
-interactive session, with no job object, AppContainer token, AppLocker, WDAC or
-Defender ASR rules involved — while a tao-only window opens fine and the WebView2
-runtime (159.0.4402.13) is installed and used by other apps. That puts the
-failure outside this application's code; see
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9 for the evidence.
-
-**Use `edex-serve` instead** — that is exactly why it exists. It runs the same
-core and serves the same UI on `http://127.0.0.1:7333`, with a WebSocket carrying
-the `edex-proto` contract instead of Tauri IPC. Real terminals, real files, real
-sockets; no WebView2 involved.
-
-## Themes also change the layout
-
-The 21 shipped themes are the original ones, and half of them carry an
-`injectCSS` block that rearranges the interface — hiding the keyboard, making
-the file manager full width, shifting the whole shell. Those rules target the
-Electron DOM, so this rewrite reads their intent and translates it into layout
-classes; the palette, fonts, terminal colours and globe colours come from the
-same file.
-
-| `tron` (default) | `tron-notype` (no keyboard, full-width files) | `navy-disrupted` (shifted shell) |
-|---|---|---|
-| ![tron](docs/layout-tron.png) | ![tron-notype](docs/layout-tron-notype.png) | ![navy-disrupted](docs/layout-navy-disrupted.png) |
-
-> Screenshots are produced with the served UI using `?theme=` and `?host=` overrides, so no real machine name or user path ends up in the repository.
-
-## Keys
-
-| Shortcut | Action |
-|---|---|
-| `Ctrl+P` | fuzzy-find in the current directory |
-| `Ctrl+Shift+T` | theme picker (21 themes, applies live) |
-| `Ctrl+Shift+K` | clear the terminal |
-| `Ctrl+L` | jump the file panel to home |
-| `Esc` | close an overlay |
-| click / double-click a file | preview (text, PDF, media) / open with the OS |
+---
 
 ## Screenshots
 
-Browser build with demo data; real themes, fonts and globe data.
+| `tron` | `tron-notype` | `navy-disrupted` |
+|---|---|---|
+| ![](docs/layout-tron.png) | ![](docs/layout-tron-notype.png) | ![](docs/layout-navy-disrupted.png) |
 
-![tron theme](docs/ui-preview.png)
+<details>
+<summary>More: theme picker, fuzzy finder, a light theme</summary>
 
 ![theme picker](docs/ui-preview-themes.png)
-
 ![fuzzy finder](docs/ui-preview-finder.png)
+![interstellar](docs/ui-preview-interstellar.png)
 
-![interstellar theme](docs/ui-preview-interstellar.png)
+</details>
+
+Screenshots are captured from the served UI with `?theme=` and `?host=`
+overrides, so no real machine name or user path is published with them.
+
+---
+
+## Install
+
+### Prebuilt binaries
+
+Grab one of these from the [Releases page](https://github.com/uiokyu/edex-next/releases):
+
+| File | What it is |
+|---|---|
+| `eDEX_0.1.0_x64-setup.exe` | NSIS installer, 5.6 MB, Start-menu entry, per-user install |
+| `edex-0.1.0-windows-x64.zip` | Portable, 6.7 MB, unzip and run `eDEX.exe` |
+
+The portable build is genuinely portable: it writes `settings.json` and its
+`webview2\` profile next to the executable, so it can live on a USB stick.
+
+### Requirements
+
+- Windows 10 1803+ or Windows 11 (x64)
+- [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) —
+  preinstalled on current Windows; the installer offers it if missing
+- No admin rights, no Node, no Python
+
+### Build from source
+
+```bash
+# prerequisites: Rust 1.85+, Node 20+
+npm --prefix ui install
+npm --prefix ui run build
+
+cargo build --release -p edex-desktop
+# → target/release/edex-desktop.exe   (double-click it)
+
+# optional: Windows installer + portable package
+npm --prefix apps/desktop install
+npm --prefix apps/desktop run build      # → target/release/bundle/nsis/eDEX_<ver>_x64-setup.exe
+pwsh -File scripts/make-portable.ps1     # → dist/edex-<ver>-windows-x64.zip
+```
+
+Run it from Explorer or a normal terminal. `Alt+F4` quits.
+
+---
+
+## Usage
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+1` … `Ctrl+5` | switch terminal tab |
+| `Ctrl+P` | fuzzy-find in the current directory |
+| `Ctrl+Shift+S` | settings |
+| `Ctrl+Shift+T` | theme picker |
+| `Ctrl+Shift+K` | clear the terminal |
+| `Ctrl+L` | file panel back to the home directory |
+| `Esc` | close an overlay |
+| click / double-click a file | preview / open with the OS |
+
+### Configuration
+
+Settings live in `%APPDATA%\edex\settings.json`, or next to the executable in
+portable mode. Every field is also editable from the settings page, which
+validates and clamps values before saving.
+
+| Field | Meaning |
+|---|---|
+| `theme` | theme id, any file in `ui/public/assets/themes` |
+| `keyboard` | keyboard layout id, any file in `ui/public/assets/kb_layouts` |
+| `shell` | shell to spawn (`powershell.exe`, `cmd.exe`, `wsl.exe`, …) |
+| `cwd` | working directory for new shells and the file panel |
+| `termFontSize` | 8–40 |
+| `sampleIntervalMs` | 250–10000 |
+| `topProcesses` | 1–512 |
+| `audio`, `bootIntro`, `forceFullscreen`, `kiosk` | booleans |
+
+### Running without a window
+
+The same core and UI can be served over HTTP for debugging or headless testing:
+
+```bash
+cargo run -p edex-serve --release -- --port 7333
+# → http://127.0.0.1:7333   (no WebView2 involved)
+```
+
+This is how the screenshots and the theme-layout checks are produced. Flags:
+`--port`, `--no-open`, `--dist <dir>`.
+
+---
+
+## Architecture
+
+```
+crates/edex-proto/     wire types shared by every frontend (serde)
+crates/edex-core/      sampler, PTY, filesystem, sockets, connectivity, settings
+apps/desktop/          Tauri 2 shell: window, IPC bridge, capabilities
+  └─ src-tauri/        the crate the Tauri CLI builds and bundles
+apps/serve/            HTTP + WebSocket shell, UI embedded in the binary
+ui/                    Vite + TypeScript + xterm.js front end
+vendor/infer/          one-line patch for a rustc ICE, explained in ARCHITECTURE
+```
+
+The core owns threads and state; frontends are thin. A frontend sends
+`CoreCommand` (`pty_open`, `pty_input`, `pty_resize`, `pty_close`, `set_theme`,
+…) and receives `CoreEvent` (`snapshot`, `pty_data`, `pty_exit`, `notice`).
+`ui/src/bridge.ts` picks Tauri IPC, WebSocket or the offline demo at runtime.
+
+Design notes, the old-module-to-new-module mapping and the Windows pitfalls that
+cost real time are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The mistakes
+made during this rewrite and the rules that came out of them are in
+[docs/LESSONS.md](docs/LESSONS.md).
+
+---
+
+## Quality gates
+
+```bash
+cargo test --workspace        # 56 tests: parsers, PTY lifecycle, RPC, spawn policy
+pwsh -File scripts/smoke.ps1  # launches the real release exe and checks it
+```
+
+The smoke test asserts three things that unit tests cannot: the window appears,
+the log says setup finished without falling back to the dev server, and no child
+process ever creates a visible console window.
+
+Two regressions are locked down by tests rather than by discipline:
+
+- `crates/edex-core/tests/spawn_policy.rs` fails if any file outside
+  `process.rs` calls `Command::new` (a GUI binary must spawn with
+  `CREATE_NO_WINDOW`, or Windows flashes a console window every few seconds).
+- PTY sessions must be replayable: the core keeps a 64 KiB tail per session and
+  the UI asks for it when it attached after the shell printed its banner.
+
+---
+
+## Status
+
+Working and verified on Windows 11: everything listed under
+[Features](#features).
+
+Not there yet:
+
+- per-connection GeoIP (only the public IP is located)
+- window transparency / acrylic
+- automatic updates, CI, MSI bundling
+- Linux/macOS: the core is portable in principle and `edex-serve` runs anywhere a
+  browser does, but only Windows has been tested
+
+---
+
+## Troubleshooting
+
+**The window flashes and exits.**
+Read `%APPDATA%\edex\desktop.log` (or `edex-desktop.log` next to the executable);
+a message box also shows the error. The usual cause is a missing or broken
+WebView2 runtime.
+
+**The window shows a white page.**
+A development `cargo build` without the embedded UI points at
+`http://localhost:5173`. Use `cargo build --release -p edex-desktop`, or run the
+Vite dev server alongside.
+
+**Settings are not saved.**
+If `%APPDATA%` is not writable, the app falls back to `settings.json` next to the
+executable. Both locations are checked on start.
+
+---
 
 ## Credits & License
 
-This is a ground-up rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui)
-by **Gabriel Saillard (GitSquared)**, originally released under GPL-3.0. The art
-assets in `ui/public/assets` (themes, fonts, sounds, keyboard layouts, globe
-data) are carried over unchanged and remain under their original authors'
-copyright; everything else — the Rust core, the Tauri shell, the TypeScript UI —
-is new code written for this project.
+A rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui) by **Gabriel
+Saillard (GitSquared)**, GPL-3.0. The art assets in `ui/public/assets` (themes,
+fonts, sounds, keyboard layouts, globe data) are carried over unchanged and stay
+under their original authors' copyright. Everything else — the Rust core, the
+Tauri shell, the TypeScript UI — is new code.
 
-Because it is a derivative work, the whole repository is **GPL-3.0-or-later**:
-you can use, study, share and modify it, but distributed binaries must ship with
-the corresponding source and the same licence. See [LICENSE](LICENSE).
+Because this is a derivative work the repository is **GPL-3.0-or-later**. See
+[LICENSE](LICENSE).
 
 Not affiliated with or endorsed by the original author.

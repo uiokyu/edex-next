@@ -165,85 +165,56 @@ Edge, which is the same Chromium engine WebView2 embeds.
 - **P3 — filesystem (done).** Directory listing, drives, breadcrumbs, type icons,
   text/PDF/media previews, fuzzy finder. File icons are a built-in extension map
   (≈40 kinds) rather than the original 3.2 MB `file-icons.json` + matcher.
-- **P4 — signature features (done).** Keyboard visualizer (en-US layout),
-  13 audio cues, canvas globe from the original point cloud, theme picker.
-- **P5 — ship (partially).** `cargo build --release` works; NSIS/MSI bundling,
-  CI and an updater are not wired up yet.
+- **P4 — signature features (done).** Keyboard visualizer (all 19 layouts,
+  selectable), 13 audio cues, canvas globe from the original point cloud
+  (theme colours applied), theme picker including the layout variants.
+- **P5 — settings & connectivity (done).** Settings page (theme, keyboard,
+  shell, cwd, font, sampling, audio, fullscreen, boot intro) with validation
+  and a portable fallback; latency/loss, gateway/DNS, public IP + city + ISP.
+- **P6 — ship (done for Windows).** NSIS installer (5.6 MB), portable package
+  (6.7 MB), release smoke test. CI and an auto-updater are still open.
 
-## 8. Differences from the original (deliberate)
+## 8. Differences from the original, and what is still missing
 
-| Original | Here | Why |
+Ported one-for-one: five terminal tabs, all 19 keyboard layouts (selectable in
+settings), 21 themes **including their `injectCSS` layout variants**, the
+original file-icon set replaced by a compact extension map, socket table, latency
+and loss, gateway/DNS, public IP + city + ISP drawn on the globe, PDF/media/text
+previews, fuzzy finder, audio cues, settings page.
+
+| Original | Here | Status |
 |---|---|---|
-| 5 terminal tabs | 1 terminal | tabs were per-PTY `ws` sockets; the sessions API supports more, the UI just shows one |
-| 19 keyboard layouts | en-US only (all files ship) | the layout renderer accepts any of them; selection UI is not wired |
-| Per-connection GeoIP (MaxMind download on first run) | not implemented | a network-dependent first boot is a bug factory; `maxminddb` + a bundled DB is the intended fix |
-| 3.2 MB file-icon table + matcher | compact extension map | startup cost and 3 MB of bundle for little gain |
-| three.js globe (1 MB vendor bundle) | 60-line canvas renderer | same visual language, no 3D engine |
-| Window transparency, tab system, 5 shell tabs, update checker | dropped | no feature-complete substitute yet; add when someone asks for them |
-| Global hotkeys | none | the original only listened while focused; the same is true here |
+| Per-connection GeoIP (MaxMind download on first run) | only the public IP is geolocated | **missing** — needs `maxminddb` + a bundled DB, not a download at boot |
+| 3.2 MB file-icon table + matcher | compact extension map | deliberate: startup cost for little gain |
+| three.js globe (1 MB vendor bundle) | ~200-line canvas renderer | deliberate: same visual language, no 3D engine |
+| Window transparency / acrylic | opaque panels | **missing** |
+| Update checker | none | **missing** |
+| Global hotkeys | only while focused | matches the original |
 
-## 9. Open issue: WebView2 refuses to start on this machine
+## 9. WebView2 startup: three real bugs (resolved)
 
-Symptom: the window flashes and the process exits (`exit code 101`), nothing is
-drawn. The log shows the failure before any eDEX code runs:
+The desktop window used to flash and exit with `Failed to setup app: ... os error
+5`. It was investigated as an environment problem, then traced to three ordinary
+mistakes:
 
-```
-setup: enter
-setup: settings loaded ...
-setup: core started
-setup: state managed
-PANIC ... Failed to setup app: error encountered during setup hook:
-      window build failed: Io(Os { code: 5, kind: PermissionDenied, ... })
-```
-
-What was ruled out, in order:
-
-| Suspect | Test | Result |
+| Bug | Symptom | Fix |
 |---|---|---|
-| Missing Vite dev server (debug build) | release build with embedded `ui/dist` | same failure |
-| Sandbox / job object | `IsProcessInJob` = 0, `WinSta0`, session 1 = console session | same failure |
-| Restricted token | `whoami /groups`: medium integrity, no AppContainer, no capabilities | same failure |
-| Application control | no ASR rules, no AppLocker policy, WDAC/Smart App Control = 0, no SRP | same failure |
-| Our app or config | **stock `tauri` hello-world probe** (new crate, default config, only `tauri = "2"`) | **same failure** |
-| WebView2 runtime missing | 159.0.4402.13 installed, `msedgewebview2.exe` currently running for other apps | not missing |
+| WebView2 profile directory was `%APPDATA%\edex\webview2` and not writable everywhere | `E_ACCESSDENIED` / `os error 5` before any app code | probe for a writable directory: `%APPDATA%` → folder next to the exe → `%TEMP%`, and pass it as `.data_directory()` |
+| release build lacked the `custom-protocol` cargo feature | production binary still loaded `http://localhost:5173` (white screen / instant exit) | feature enabled in `apps/desktop/src-tauri/Cargo.toml`, so `ui/dist` is embedded |
+| no Tauri 2 capability file | webview denied `core:event:listen` ("Command plugin:event|listen not allowed by ACL") | `capabilities/default.json` with `core:default` + event listen/unlisten |
 
-Also tried: explicit `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`, explicit
-`data_directory` for the WebView2 profile, `Shell.Application` launch (normal
-token, interactive window station), scheduled task launch. All identical.
+A failed window build now writes the error and log path to a message box instead
+of panicking into a silent flash.
 
-Conclusion: WebView2 environment creation returns `E_ACCESSDENIED` for *any*
-Tauri host on this machine, so this is an environment/runtime problem, not a
-defect in this codebase. A tao-only probe (native window, no WebView2) opens
-normally, and the core's PTY works once driven over WebSocket.
+`apps/serve` remains in the tree as a debugging and headless-testing tool: it runs
+the same core and serves the same UI over HTTP + WebSocket, which is how the
+screenshots and the theme-layout checks are produced without a window.
 
-**Resolution: `apps/serve`.** The UI is plain web code, so the app no longer
-depends on WebView2 being able to start a host:
-
-```
-edex-serve --port 7333 [--dist ui/dist] [--open]     → http://127.0.0.1:7333
-```
-
-* the same `Core` (sampler, PTY, filesystem, sockets) runs in-process;
-* `GET /` serves the built UI, `GET /file?path=` streams local files for PDF.js
-  and `<video>` (an http page cannot read `file://`);
-* `GET /ws` is one WebSocket per page: JSON-RPC in (`fs_list`, `pty_open`,
-  `pty_input`, `pty_resize`, `pty_close`, `net_connections`, `set_theme`, …) and
-  `CoreEvent`s out — the same `edex-proto` contract the Tauri shell uses.
-
-`ui/src/bridge.ts` picks the transport at runtime (Tauri IPC → WebSocket →
-offline demo), so both shells and the static demo share one code path.
-
-Two bugs this exposed, both fixed: a fixed PTY session name broke the second
-page load (`already exists` — now a per-load random suffix), and ConPTY's
-startup `ESC[6n` was lost when the client subscribed after opening the PTY
-(the core now answers it itself, `PtySpec::auto_reply_dsr`).
-
-
-## 8. Risks
+## 10. Risks
 
 | Risk | Mitigation |
 |---|---|
-| WebView2-only on Windows is fine; Linux WebKitGTK differs (backdrop-filter, WebGL, video codecs) | Windows first; keep a canvas fallback for xterm and CSS without `backdrop-filter` |
+| Windows-only shell; Linux WebKitGTK differs (backdrop-filter, video codecs) | Windows first; the UI avoids `backdrop-filter` and has a canvas fallback |
 | `portable-pty` is a small, low-maintenance crate | the surface used is tiny (open/read/write/resize/kill); a `windows` crate ConPTY backend is a contained fallback |
 | Theme JSON stays the old schema forever | it is a data format, not code; adding fields is additive, `PROTO_VERSION` does not move |
-| GPL-3.0 inheritance | the rewrite links the original assets and CSS; it stays GPL-3.0-or-later |
+| GPL-3.0 inheritance | the rewrite links the original assets; it stays GPL-3.0-or-later |
