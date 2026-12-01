@@ -2,7 +2,7 @@
 
 **A ground-up rewrite of [eDEX-UI](https://github.com/GitSquared/edex-ui) with a Rust core.**
 
-[中文说明](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Lessons learned](docs/LESSONS.md)
+**English** · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Lessons learned](docs/LESSONS.md)
 
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4.svg)](#requirements)
@@ -76,6 +76,16 @@ whole visual language — and replaces everything underneath:
 ![interstellar](docs/ui-preview-interstellar.png)
 
 </details>
+
+### Themes change the layout too
+
+The 21 themes are the original files, and half of them carry an `injectCSS`
+block that rearranges the interface rather than only recolouring it. Their
+selectors were written for the Electron DOM, so this rewrite classifies the CSS
+and maps it onto layout classes (`layout-hide-keyboard`, `layout-fs-full`,
+`layout-disrupted` …) while the palette, fonts, terminal colours and globe
+colours come from the same JSON. That is why `tron-notype` above has no
+keyboard and a full-width file manager, and `navy-disrupted` shifts the shell.
 
 Screenshots are captured from the served UI with `?theme=` and `?host=`
 overrides, so no real machine name or user path is published with them.
