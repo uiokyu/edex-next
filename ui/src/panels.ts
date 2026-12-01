@@ -23,8 +23,14 @@ export function setNetworkInfo(value: NetworkInfo | null): void {
   netInfo = value;
 }
 
+/// Screenshot aid: `?host=NAME` replaces the machine name in the UI so a real
+/// capture can be published without exposing the hostname. Same idea as the
+/// `?theme=` override.
+const HOST_OVERRIDE = new URLSearchParams(window.location.search).get('host');
+
 export function renderSnapshot(snap: Snapshot): void {
-  el('host').textContent = snap.host;
+  const host = HOST_OVERRIDE ?? snap.host;
+  el('host').textContent = host;
   el('uptime').textContent = `UP ${fmtUptime(snap.uptime_secs)}`;
   renderSystem(snap);
   renderHardware(snap);
@@ -37,7 +43,7 @@ export function renderSnapshot(snap: Snapshot): void {
 function renderSystem(snap: Snapshot): void {
   const box = el('sys');
   box.replaceChildren();
-  kv(box, 'HOST', snap.host);
+  kv(box, 'HOST', HOST_OVERRIDE ?? snap.host);
   kv(box, 'OS', snap.os);
   kv(box, 'ARCH', navigator.platform || '--');
   kv(box, 'UPTIME', fmtUptime(snap.uptime_secs));

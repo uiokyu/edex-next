@@ -127,6 +127,21 @@ core and serves the same UI on `http://127.0.0.1:7333`, with a WebSocket carryin
 the `edex-proto` contract instead of Tauri IPC. Real terminals, real files, real
 sockets; no WebView2 involved.
 
+## Themes also change the layout
+
+The 21 shipped themes are the original ones, and half of them carry an
+`injectCSS` block that rearranges the interface — hiding the keyboard, making
+the file manager full width, shifting the whole shell. Those rules target the
+Electron DOM, so this rewrite reads their intent and translates it into layout
+classes; the palette, fonts, terminal colours and globe colours come from the
+same file.
+
+| `tron` (default) | `tron-notype` (no keyboard, full-width files) | `navy-disrupted` (shifted shell) |
+|---|---|---|
+| ![tron](docs/layout-tron.png) | ![tron-notype](docs/layout-tron-notype.png) | ![navy-disrupted](docs/layout-navy-disrupted.png) |
+
+> Screenshots are produced with the served UI using `?theme=` and `?host=` overrides, so no real machine name or user path ends up in the repository.
+
 ## Keys
 
 | Shortcut | Action |
